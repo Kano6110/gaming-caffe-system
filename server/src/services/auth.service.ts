@@ -1,4 +1,4 @@
-import { Role } from "../generated/prisma/client";
+import { Role } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { signAccessToken } from "../utils/jwt";

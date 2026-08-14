@@ -35,6 +35,8 @@ model User {
 
   sessions     Session[]
 
+    playtimeTransactions  PlaytimeTransaction[] @relation("UserTransactions")
+  processedTransactions PlaytimeTransaction[] @relation("ProcessedTransactions")
   @@map("users")
 }
 
@@ -56,6 +58,7 @@ model Session {
 
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  transactions PlaytimeTransaction[]
 
   @@index([userId])
   @@index([computerId])
@@ -85,4 +88,36 @@ model Computer {
   sessions      Session[] // history of all sessions run on this machine
 
   @@map("computers")
+}
+enum TransactionType {
+  CHARGE            // staff added playtime for a customer (always positive)
+  CONSUMPTION       // playtime spent during a session (always negative, auto-written)
+  ADMIN_ADJUSTMENT  // manual correction, e.g. staff mischarged someone (signed, either direction)
+}
+
+model PlaytimeTransaction {
+  id            String          @id @default(uuid())
+
+  userId        String
+  user          User            @relation("UserTransactions", fields: [userId], references: [id])
+
+  amountSeconds Int             // signed: positive = added, negative = consumed/removed
+  type          TransactionType
+
+  // Links a CONSUMPTION entry to the session that caused it. Null for
+  // CHARGE and ADMIN_ADJUSTMENT, which aren't tied to a specific session.
+  sessionId     String?
+  session       Session?        @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  // Which staff/admin processed a CHARGE or ADMIN_ADJUSTMENT. Null for
+  // CONSUMPTION, since that's written automatically by the system, not a
+  // person.
+  processedById String?
+  processedBy   User?           @relation("ProcessedTransactions", fields: [processedById], references: [id])
+
+  createdAt     DateTime        @default(now())
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("playtime_transactions")
 }

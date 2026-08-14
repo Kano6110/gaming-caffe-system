@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { PrismaClient } from "../generated/prisma/client/client";
 
 // Prisma 7 requires an explicit driver adapter instead of connecting
 // automatically from DATABASE_URL — this is that adapter for Postgres.

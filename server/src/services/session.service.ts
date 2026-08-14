@@ -1,6 +1,6 @@
 import crypto from "crypto";
-import type { Prisma } from "../generated/prisma/client";
-import { SessionEndReason } from "../generated/prisma/client";
+import type { Prisma } from "../generated/prisma/client/client";
+import { SessionEndReason } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24h absolute session lifetime (safety net)
@@ -82,6 +82,22 @@ async function endSessionInternal(
     where: { id: user.id },
     data: { playtimeSecs: user.playtimeSecs - deduction },
   });
+
+  // Only write a ledger entry if time was actually consumed — a session
+  // ended at literally zero elapsed seconds (e.g. instant supersede) has
+  // nothing meaningful to record.
+  if (deduction > 0) {
+    await tx.playtimeTransaction.create({
+      data: {
+        userId: user.id,
+        amountSeconds: -deduction, // negative: this is consumption, not a charge
+        type: "CONSUMPTION",
+        sessionId: session.id,
+        // processedById intentionally omitted (null) — this is written
+        // automatically by the system, not a staff action.
+      },
+    });
+  }
 
   return tx.session.update({
     where: { id: session.id },

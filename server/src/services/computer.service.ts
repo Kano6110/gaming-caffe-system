@@ -1,4 +1,4 @@
-import { ComputerMode, Prisma } from "../generated/prisma/client";
+import { ComputerMode, Prisma } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 
 interface RegisterInput {
