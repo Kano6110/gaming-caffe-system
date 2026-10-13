@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { registerUser, login, AuthError } from "../services/auth.service";
 import { endSession } from "../services/session.service";
-
+// change to the admin controller
 const registerSchema = z.object({
   username: z.string().min(3).max(32),
   password: z.string().min(8),

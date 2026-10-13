@@ -2,7 +2,7 @@ import React from "react";
 import { useState, useEffect, useRef } from "react";
 import { User, Lock, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { C } from "../theme";
-import { mockLogin } from "../utils/mockApi";
+import { login } from "../utils/api";
 import Logo from "../components/Logo";
 import StationBadge from "../components/StationBadge";
 import NeonSign from "../components/NeonSign";
@@ -23,12 +23,17 @@ export default function LoginScreen({ onLogin }) {
     if (!username || !password || loading) return;
     setLoading(true);
     setError("");
-    // TODO: replace mockLogin with a real POST /auth/login call, passing
-    // this station's computerId (from GET /computers/by-machine/:machineId)
-    const result = await mockLogin(username, password);
+    const result = await login(username, password);
     setLoading(false);
-    if (result.ok) onLogin({ username, remainingSeconds: result.remainingSeconds });
-    else setError(result.message);
+    if (result.ok) {
+      onLogin({
+        username: result.user.username,
+        remainingSeconds: result.user.playtimeSecs,
+        accessToken: result.accessToken,
+      });
+    } else {
+      setError(result.message);
+    }
   }
 
   return (

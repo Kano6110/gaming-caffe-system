@@ -26,6 +26,8 @@ export class AuthError extends Error {
  * (Enforce the "who's allowed to call this" check in the controller/route,
  * not here — this service just does the work.)
  */
+
+//change to the admin services
 export async function registerUser(
   username: string,
   plainPassword: string,
