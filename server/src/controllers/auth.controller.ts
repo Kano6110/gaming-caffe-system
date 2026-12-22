@@ -2,11 +2,11 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { registerUser, login, AuthError } from "../services/auth.service";
 import { endSession } from "../services/session.service";
-// change to the admin controller
+
 const registerSchema = z.object({
   username: z.string().min(3).max(32),
   password: z.string().min(8),
-  role: z.enum(["ADMIN", "STAFF", "USER"]).optional(),
+  role: z.enum(["ADMIN", "STAFF", "USER"]).default("USER"),
 });
 
 const loginSchema = z.object({
@@ -19,6 +19,10 @@ export async function registerHandler(req: Request, res: Response) {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
+  }
+
+  if (parsed.data.role !== "USER" && req.user?.role !== "ADMIN") {
+    return res.status(403).json({ error: "Only administrators can create staff or administrator accounts" });
   }
 
   try {

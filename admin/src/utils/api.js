@@ -1,18 +1,26 @@
 // Change this if your server logs a different port (server.ts logged 5000).
 const BASE = "http://localhost:5000";
 
-let token = null;
-export const setToken = (t) => { token = t; };
+let session = null;
+export function setToken(token, onExpired) {
+  session = token ? { token, onExpired } : null;
+}
 
 async function req(path, options = {}) {
+  const current = path === "/auth/login" ? null : session;
   const res = await fetch(`${BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(current ? { Authorization: `Bearer ${current.token}` } : {}),
       ...options.headers,
     },
   });
+  // Ignore duplicate failures and responses from an earlier sign-in.
+  if (res.status === 401 && current && current === session) {
+    setToken(null);
+    current.onExpired?.();
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Request failed");
@@ -24,14 +32,15 @@ export const login = (username, password) =>
   req("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
 export const logout = () => req("/auth/logout", { method: "POST" });
 
-export const getComputers = () => req("/computers");
+export const getComputers = () => req("/comp");
 export const updateComputer = (id, body) =>
-  req(`/computers/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-export const deleteComputer = (id) => req(`/computers/${id}`, { method: "DELETE" });
+  req(`/comp/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+export const deleteComputer = (id) => req(`/comp/${id}`, { method: "DELETE" });
 
 export const getActiveSessions = () => req("/sessions/active");
 export const getSessionHistory = () => req("/sessions/history");
-export const endSession = (id) => req(`/sessions/${id}/end`, { method: "POST" });
+// Target the selected session even if the customer has since logged in again.
+export const endSession = (id) => req(`/admin/sessions/${id}/end`, { method: "POST" });
 
 // Playtime: your charge endpoint takes hours
 export const chargeUser = (userId, hours) =>

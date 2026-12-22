@@ -76,17 +76,18 @@ async function endSessionInternal(
   const user = await tx.user.findUniqueOrThrow({ where: { id: session.userId } });
 
   const elapsedSeconds = Math.floor((Date.now() - session.startedAt.getTime()) / 1000);
-  const deduction = Math.min(elapsedSeconds, user.playtimeSecs);
-
-  await tx.user.update({
-    where: { id: user.id },
-    data: { playtimeSecs: user.playtimeSecs - deduction },
-  });
+  // Staff sessions authenticate the dashboard and never consume playtime.
+  const deduction = user.role === "USER" ? Math.min(elapsedSeconds, user.playtimeSecs) : 0;
 
   // Only write a ledger entry if time was actually consumed — a session
   // ended at literally zero elapsed seconds (e.g. instant supersede) has
   // nothing meaningful to record.
   if (deduction > 0) {
+    await tx.user.update({
+      where: { id: user.id },
+      data: { playtimeSecs: user.playtimeSecs - deduction },
+    });
+
     await tx.playtimeTransaction.create({
       data: {
         userId: user.id,

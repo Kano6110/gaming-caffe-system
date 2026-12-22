@@ -13,7 +13,7 @@ const SWEEP_INTERVAL_MS = 30_000;
 const WARNING_THRESHOLD_SECONDS = 10 * 60;
 
 /**
- * Finds every active session, computes live remaining time the same way
+ * Finds every active customer session, computes live remaining time the same way
  * getRemainingSeconds() does, and:
  *  - ends it with TIME_EXPIRED if remaining time has hit zero
  *  - (TODO, once Socket.IO exists) pushes a low-time warning if under the
@@ -25,7 +25,7 @@ const WARNING_THRESHOLD_SECONDS = 10 * 60;
  */
 export async function sweepExpiredSessions(): Promise<void> {
   const activeSessions = await prisma.session.findMany({
-    where: { endedAt: null },
+    where: { endedAt: null, user: { role: "USER" } },
     include: { user: { select: { id: true, playtimeSecs: true, username: true } } },
   });
 

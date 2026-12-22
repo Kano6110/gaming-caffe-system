@@ -45,7 +45,7 @@ export default function CustomersPage() {
           {customers.length === 0 && <p className="py-4 text-sm" style={{ color: C.sub }}>No customers yet. Create one on the right.</p>}
           {customers.map((c) => (
             <button key={c.id} onClick={() => setSelId(c.id)} className="flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left"
-              style={{ borderTop: `1px solid ${C.border}`, background: c.id === selId ? "rgba(166,255,58,.07)" : "transparent" }}>
+              style={{ borderTop: `1px solid ${C.border}`, background: c.id === selId ? "rgba(139,92,246,.07)" : "transparent" }}>
               <span className="flex h-9 w-9 items-center justify-center rounded-full text-[13px] font-extrabold" style={{ background: "#1B2230" }}>{c.username[0].toUpperCase()}</span>
               <span className="text-sm font-bold">{c.username}</span>
             </button>
@@ -61,7 +61,7 @@ export default function CustomersPage() {
             <div className="grid grid-cols-4 gap-2">
               {PACKS.map((h) => (
                 <button key={h} onClick={() => setHours(h)} className="rounded-lg py-3 text-sm font-extrabold"
-                  style={{ background: hours === h ? C.lime : C.panelAlt, color: hours === h ? "#0A1400" : C.text, border: `1px solid ${hours === h ? C.lime : C.border}` }}>
+                  style={{ background: hours === h ? C.accent : C.panelAlt, color: hours === h ? "#17112B" : C.text, border: `1px solid ${hours === h ? C.accent : C.border}` }}>
                   {h} h
                 </button>
               ))}
@@ -76,7 +76,7 @@ export default function CustomersPage() {
             <Button disabled={!username || !password} onClick={create}>Create account</Button>
           </Panel>
 
-          {msg.ok && <p className="text-sm" style={{ color: C.lime }}>{msg.ok}</p>}
+          {msg.ok && <p className="text-sm" style={{ color: C.green }}>{msg.ok}</p>}
           <ErrorNote msg={msg.err} />
         </div>
       </div>

@@ -11,7 +11,12 @@ const app= express();
 
 
 app.use(cors({
-  origin: "[http://localhost:5173,http://localhost:5174]",
+  // Vite can move to the next port when another renderer is running.
+  origin: [
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:5175",
+  ],
   credentials: true,
 }));
 

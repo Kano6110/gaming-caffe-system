@@ -1,23 +1,24 @@
-// Same tokens as the launcher, so both apps look like one product.
 export const C = {
-  bg: "#0A0E14",
-  side: "#0C1017",
-  panel: "#10141C",
-  panelAlt: "#0D1118",
-  border: "#1E2430",
-  lime: "#A6FF3A",
-  red: "#FF4757",
-  blue: "#4CC9F0",
+  bg: "#0F172A",
+  side: "#0B1120",
+  panel: "#1E293B",
+  panelAlt: "#152035",
+  border: "#334155",
+  accent: "#C4B5FD",
+  primary: "#7C3AED",
+  green: "#4ADE80",
+  red: "#FB7185",
+  blue: "#60A5FA",
   amber: "#FFB020",
   text: "#F5F6FA",
-  sub: "#8B93A7",
+  sub: "#A9B8CE",
   dim: "#525A6B",
 };
 
 export const STATUS = {
   IN_USE: { label: "In use", color: C.blue },
-  AVAILABLE: { label: "Available", color: C.lime },
-  OFFLINE: { label: "Offline", color: "#7C8497" },
+  AVAILABLE: { label: "Available", color: C.green },
+  OFFLINE: { label: "Offline", color: "#94A3B8" },
   MAINTENANCE: { label: "Maintenance", color: C.amber },
   DISABLED: { label: "Disabled", color: C.red },
 };

@@ -28,7 +28,7 @@ export default function SessionsPage({ user }) {
       <div className="flex gap-2">
         {[["active", "Active"], ["history", "History"]].map(([id, label]) => (
           <button key={id} onClick={() => setTab(id)} className="rounded-full px-4 py-2 text-[13px] font-bold"
-            style={{ background: tab === id ? "rgba(166,255,58,.14)" : C.panel, color: tab === id ? C.lime : "#A4ACBD", border: `1px solid ${tab === id ? "rgba(166,255,58,.45)" : C.border}` }}>
+            style={{ background: tab === id ? "rgba(139,92,246,.14)" : C.panel, color: tab === id ? C.accent : "#A4ACBD", border: `1px solid ${tab === id ? "rgba(139,92,246,.45)" : C.border}` }}>
             {label}
           </button>
         ))}

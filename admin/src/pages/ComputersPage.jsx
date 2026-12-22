@@ -40,7 +40,7 @@ export default function ComputersPage({ user }) {
           const on = filter === f;
           return (
             <button key={f} onClick={() => setFilter(f)} className="rounded-full px-3.5 py-2 text-[13px] font-bold"
-              style={{ background: on ? "rgba(166,255,58,.14)" : C.panel, color: on ? C.lime : "#A4ACBD", border: `1px solid ${on ? "rgba(166,255,58,.45)" : C.border}` }}>
+              style={{ background: on ? "rgba(139,92,246,.14)" : C.panel, color: on ? C.accent : "#A4ACBD", border: `1px solid ${on ? "rgba(139,92,246,.45)" : C.border}` }}>
               {f === "ALL" ? "All" : STATUS[f].label}
             </button>
           );
@@ -56,7 +56,7 @@ export default function ComputersPage({ user }) {
             const st = STATUS[c.status] ?? STATUS.OFFLINE;
             return (
               <button key={c.id} onClick={() => select(c)} className="grid w-full items-center gap-3 rounded-lg px-2 py-3 text-left"
-                style={{ gridTemplateColumns: "1.2fr 1.2fr 1.2fr 1.2fr 1fr", borderTop: `1px solid ${C.border}`, background: c.id === selId ? "rgba(166,255,58,.07)" : "transparent" }}>
+                style={{ gridTemplateColumns: "1.2fr 1.2fr 1.2fr 1.2fr 1fr", borderTop: `1px solid ${C.border}`, background: c.id === selId ? "rgba(139,92,246,.07)" : "transparent" }}>
                 <span className="text-sm font-extrabold">{c.name}</span>
                 <span className="flex items-center gap-2 text-[13px] font-bold" style={{ color: st.color }}><Dot color={st.color} />{st.label}</span>
                 <span className="text-[13.5px] tabular-nums" style={{ color: "#C9CFDB" }}>{c.ipAddress}</span>
@@ -88,11 +88,11 @@ export default function ComputersPage({ user }) {
 
               <div className="flex flex-col gap-2">
                 <span className="text-[11px] font-bold tracking-[0.12em]" style={{ color: C.sub }}>MODE</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl p-1" style={{ background: C.panelAlt, border: `1px solid ${C.border}` }}>
+                <div className="flex flex-wrap gap-1.5 rounded-xl p-1" style={{ background: C.panelAlt, border: `1px solid ${C.border}` }}>
                   {MODES.map((m) => (
                     <button key={m} disabled={!isAdmin} onClick={() => run(() => updateComputer(sel.id, { mode: m }))}
-                      className="rounded-lg py-2 text-[11.5px] font-extrabold"
-                      style={{ background: sel.mode === m ? C.lime : "transparent", color: sel.mode === m ? "#0A1400" : C.sub }}>
+                      className="grow rounded-lg px-2 py-2 text-[11.5px] font-extrabold"
+                      style={{ background: sel.mode === m ? C.accent : "transparent", color: sel.mode === m ? "#17112B" : C.sub }}>
                       {m}
                     </button>
                   ))}
