@@ -32,13 +32,19 @@ export const login = (username, password) =>
   req("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
 export const logout = () => req("/auth/logout", { method: "POST" });
 
-export const getComputers = () => req("/comp");
+async function requestList(path, key) {
+  const data = await req(path, { signal: AbortSignal.timeout(15000) });
+  if (!Array.isArray(data?.[key])) throw new Error(`Invalid ${key} response`);
+  return data;
+}
+
+export const getComputers = () => requestList("/comp", "computers");
 export const updateComputer = (id, body) =>
   req(`/comp/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export const deleteComputer = (id) => req(`/comp/${id}`, { method: "DELETE" });
 
-export const getActiveSessions = () => req("/sessions/active");
-export const getSessionHistory = () => req("/sessions/history");
+export const getActiveSessions = () => requestList("/sessions/active", "sessions");
+export const getSessionHistory = () => requestList("/sessions/history", "sessions");
 // Target the selected session even if the customer has since logged in again.
 export const endSession = (id) => req(`/admin/sessions/${id}/end`, { method: "POST" });
 

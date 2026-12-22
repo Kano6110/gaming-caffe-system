@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import { remainingPlaytime } from "../utils/playtime";
 import {
   endSession,
   endActiveSessionForUser,
@@ -44,19 +45,26 @@ export async function endHandler(req: Request, res: Response) {
 
 /**
  * GET /sessions/active
- * Admin/Staff-only: every currently active session, café-wide — this is
- * the dashboard's "who's online right now" view.
+ * Staff and administrators can view active customer play sessions.
  */
 export async function activeHandler(_req: Request, res: Response) {
   try {
-    const sessions = await prisma.session.findMany({
-      where: { endedAt: null },
-      include: {
-        user: { select: { id: true, username: true } },
+    const rows = await prisma.session.findMany({
+      where: { endedAt: null, user: { role: "USER" } },
+      select: {
+        id: true, userId: true, computerId: true, startedAt: true, expiresAt: true,
+        endedAt: true, endReason: true, createdAt: true,
+        user: { select: { id: true, username: true, playtimeSecs: true } },
         computer: { select: { id: true, name: true } },
       },
       orderBy: { startedAt: "desc" },
     });
+    const now = Date.now();
+    const sessions = rows.map(({ user, ...session }) => ({
+      ...session,
+      user: { id: user.id, username: user.username },
+      remainingSeconds: remainingPlaytime(user.playtimeSecs, session.startedAt, now),
+    }));
     return res.status(200).json({ sessions });
   } catch (err) {
     console.error("activeHandler error:", err);

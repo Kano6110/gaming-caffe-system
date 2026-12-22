@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma";
 import { endSession } from "../services/session.service";
+import { remainingPlaytime } from "./playtime";
 
 // How often the sweep runs. 30s means a customer could theoretically play
 // up to 30s past zero balance in the worst case — tune this against how
@@ -30,10 +31,7 @@ export async function sweepExpiredSessions(): Promise<void> {
   });
 
   for (const session of activeSessions) {
-    const elapsedSeconds = Math.floor(
-      (Date.now() - session.startedAt.getTime()) / 1000
-    );
-    const remainingSeconds = session.user.playtimeSecs - elapsedSeconds;
+    const remainingSeconds = remainingPlaytime(session.user.playtimeSecs, session.startedAt);
 
     if (remainingSeconds <= 0) {
       await endSession(session.id, "TIME_EXPIRED");

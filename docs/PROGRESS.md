@@ -85,3 +85,41 @@ The running server on port 5000 passed the login preflight for localhost:5175. T
 The admin API client verified invalid password and customer rejection, admin dashboard reads, logout and revocation, staff access and denied editing. A staff session remained valid after sweeps at 30 and 60 seconds and expired with a 70-second test JWT. A hidden Electron renderer pointed at the isolated API verified admin login, logout, staff login and automatic return to sign-in with a 9-second JWT. Normal JWT configuration was unchanged.
 
 A2 authentication checks passed. Next in A3, distinguish customer play sessions from staff logins in the active list and replace the dashboard's use of the 24-hour authentication expiry with actual remaining customer playtime.
+
+### A3.1 remaining playtime
+
+GET /sessions/active returns remainingSeconds for customers and null for staff accounts. The list, individual remaining-time lookup and expiry sweep share the same calculation. Overview and Sessions display the server value every five seconds. Missing values display a dash and do not trigger low-time warnings.
+
+All 17 server tests passed with simulated storage, including recharge and exhaustion checks. Both TypeScript checks passed using --rootDir . on the server. Electron verified both pages across refreshes with simulated responses. Live database playtime verification remains pending.
+
+### A3.2 customer activity filtering
+
+GET /sessions/active and the activeSessions count in GET /admin/dashboard now include only open USER sessions. Staff authentication and historical records are unchanged. The A3.1 null value for staff is no longer needed because these rows are excluded.
+
+With simulated storage, both endpoints reported one customer when a customer, staff member and administrator were signed in, and zero after removing the customer. All 17 server tests passed. Server TypeScript passed with --rootDir . and git diff --check passed.
+
+### A3.3 computer status accuracy
+
+Computer queries now refresh session expiry cutoffs per request. The online count uses heartbeat age under 60 seconds regardless of mode. Availability also requires AVAILABLE mode and no open, unexpired session. Maintenance and Disabled retain their display priority. Computers now includes a Disabled filter.
+
+All 19 server tests and both TypeScript checks passed (server with --rootDir .). A read-only PostgreSQL check found matching list and summary counts for two stations. Electron verified both totals and the Disabled filter with five simulated stations.
+
+### A3.4 low-playtime warnings
+
+Overview and Sessions share RemainingTime. Normal is above 10 minutes, Warning is above 5 through 10 minutes, and Critical is 5 minutes or less. Running Low includes Warning and Critical. Missing values show Unavailable and do not count. The demo includes all three levels.
+
+Admin TypeScript and both admin tests passed. Electron with simulated responses verified both pages at a narrow width and confirmed that recharging a critical session reduced Running Low on the next poll.
+
+### A3.5 overview loading and recovery
+
+Computer and session sections distinguish loading, confirmed empty results and unavailable data. Failed refreshes retain clearly labeled last known values. Each section supports manual retry and automatic recovery. List requests time out after 15 seconds and validate the returned array.
+
+Admin TypeScript and both admin tests passed. A hidden Electron test simulated delayed loading, an invalid response, partial failure, manual retry, stale data and automatic recovery to an empty list.
+
+### A3.6 live overview integration passed
+
+Used a hidden Electron renderer, a separate Express listener and real PostgreSQL records inside a rollback-only transaction. Station and session queries were scoped to temporary records. With five stations, two customers, a staff login and an administrator login, the overview showed three online, two playing, zero available and two low. A one-hour API recharge reduced the low count to one. The scheduled sweep ended the other session at zero and the overview showed one playing, one available and zero low.
+
+Verified a single 12-second consumption entry for the expired session, zero balance, and agreement between the recharged customer's logout deduction and final balance. After rollback, zero temporary accounts and stations remained. This isolated run did not test concurrent transactions or physical launcher heartbeats.
+
+All 21 automated tests passed. Both TypeScript checks passed using --rootDir . on the server. A3 is complete. Next is A4 computer management.

@@ -5,6 +5,7 @@ const computers = [
   id: index + 1,
   name: `PC-${String(index + 1).padStart(2, "0")}`,
   status,
+  isOnline: status !== "OFFLINE" && status !== "DISABLED",
 }));
 
 function session(id, username, minutes) {
@@ -16,7 +17,7 @@ export const demoOverview = {
   sessions: [
     session(1, "Nova", 75),
     session(3, "Pixel", 6),
-    session(8, "Luna", 42),
+    session(8, "Luna", 4),
     session(11, "Atlas", 115),
   ],
 };

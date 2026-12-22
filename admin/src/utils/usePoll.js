@@ -1,25 +1,42 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 
-// Calls `fn` now and every `ms`. Returns { data, error, reload }.
-// Polling is the simple choice until Socket.IO arrives (roadmap E5).
+// Keep the last successful result visible while refreshing.
 export default function usePoll(fn, ms = 5000) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const latest = useRef(0);
+  const busy = useRef(false);
 
   const reload = useCallback(async () => {
+    const request = ++latest.current;
+    busy.current = true;
+    setPending(true);
     try {
-      setData(await fn());
+      const result = await fn();
+      if (request !== latest.current) return;
+      setData(result);
       setError("");
     } catch (e) {
-      setError(e.message);
+      if (request === latest.current) setError(e.message || "Request failed");
+    } finally {
+      if (request === latest.current) {
+        busy.current = false;
+        setPending(false);
+      }
     }
   }, [fn]);
 
   useEffect(() => {
     reload();
-    const t = setInterval(reload, ms);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (!busy.current) reload();
+    }, ms);
+    return () => {
+      clearInterval(t);
+      latest.current++;
+    };
   }, [reload, ms]);
 
-  return { data, error, reload };
+  return { data, error, pending, reload };
 }

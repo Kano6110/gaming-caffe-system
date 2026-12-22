@@ -1,11 +1,11 @@
 import React, { useState } from "react";
-import { C, fmtTime } from "../theme";
+import { C } from "../theme";
+import RemainingTime from "../components/RemainingTime";
 import { getActiveSessions, getSessionHistory, endSession } from "../utils/api";
 import usePoll from "../utils/usePoll";
 import { Panel, Button, PageHeader, ErrorNote } from "../components/ui";
 
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const left = (s) => Math.max(0, (new Date(s.expiresAt).getTime() - Date.now()) / 1000);
 
 export default function SessionsPage({ user }) {
   const [tab, setTab] = useState("active");
@@ -45,7 +45,7 @@ export default function SessionsPage({ user }) {
             <span className="text-[13.5px]" style={{ color: "#C9CFDB" }}>{s.computer?.name ?? "—"}</span>
             <span className="text-[13.5px] tabular-nums" style={{ color: C.sub }}>{clock(s.startedAt)}</span>
             {tab === "active" ? (
-              <span className="text-[13.5px] font-extrabold tabular-nums" style={{ color: left(s) < 600 ? C.red : C.text }}>{fmtTime(left(s))}</span>
+              <RemainingTime seconds={s.remainingSeconds} />
             ) : (
               <span className="text-[12.5px] font-bold" style={{ color: s.endReason === "TIME_EXPIRED" ? C.amber : C.sub }}>{s.endReason ?? "—"}</span>
             )}

@@ -36,7 +36,7 @@ export default function ComputersPage({ user }) {
       <ErrorNote msg={error || err} />
 
       <div className="flex flex-wrap gap-2">
-        {["ALL", "IN_USE", "AVAILABLE", "OFFLINE", "MAINTENANCE"].map((f) => {
+        {["ALL", ...Object.keys(STATUS)].map((f) => {
           const on = filter === f;
           return (
             <button key={f} onClick={() => setFilter(f)} className="rounded-full px-3.5 py-2 text-[13px] font-bold"

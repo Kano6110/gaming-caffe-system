@@ -23,7 +23,15 @@ export const STATUS = {
   DISABLED: { label: "Disabled", color: C.red },
 };
 
+export function playtimeLevel(seconds) {
+  if (!Number.isFinite(seconds)) return { label: "Unavailable", color: C.sub, low: false };
+  if (seconds <= 300) return { label: "Critical", color: C.red, low: true };
+  if (seconds <= 600) return { label: "Warning", color: C.amber, low: true };
+  return { label: "Normal", color: C.green, low: false };
+}
+
 export function fmtTime(totalSecs) {
+  if (!Number.isFinite(totalSecs)) return "—";
   const s = Math.max(0, Math.floor(totalSecs));
   const h = String(Math.floor(s / 3600)).padStart(2, "0");
   const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");

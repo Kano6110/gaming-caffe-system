@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type { Prisma } from "../generated/prisma/client/client";
 import { SessionEndReason } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
+import { remainingPlaytime } from "../utils/playtime";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24h absolute session lifetime (safety net)
 
@@ -126,6 +127,5 @@ export async function getRemainingSeconds(sessionId: string): Promise<number | n
   });
   if (!session || session.endedAt !== null) return null;
 
-  const elapsedSeconds = Math.floor((Date.now() - session.startedAt.getTime()) / 1000);
-  return Math.max(0, session.user.playtimeSecs - elapsedSeconds);
+  return remainingPlaytime(session.user.playtimeSecs, session.startedAt);
 }

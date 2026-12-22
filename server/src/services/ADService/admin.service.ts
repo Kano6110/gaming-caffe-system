@@ -6,7 +6,7 @@ import {
 } from "../../generated/prisma/client/client";
 import { prisma } from "../../lib/prisma";
 import { hashPassword } from "../../utils/password";
-import { deriveStatus } from "../computer.service";
+import { computerFilters, toComputerWithStatus } from "../computer.service";
 import { endSession as endUserSessionById, endActiveSessionForUser } from "../session.service";
 
 export class AdminServiceError extends Error {
@@ -52,6 +52,7 @@ export type AdminSessionFilter = {
 };
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
+  const filters = computerFilters(new Date());
   const [
     totalUsers,
     activeUsers,
@@ -64,15 +65,9 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     prisma.user.count(),
     prisma.user.count({ where: { isActive: true } }),
     prisma.user.count({ where: { role: { in: ["ADMIN", "STAFF"] } } }),
-    prisma.session.count({ where: { endedAt: null } }),
-    prisma.computer.count({
-      where: {
-        lastHeartbeat: {
-          gte: new Date(Date.now() - 60_000),
-        },
-      },
-    }),
-    prisma.computer.count({ where: { mode: "AVAILABLE" } }),
+    prisma.session.count({ where: { endedAt: null, user: { role: "USER" } } }),
+    prisma.computer.count({ where: filters.online }),
+    prisma.computer.count({ where: filters.available }),
     prisma.user.aggregate({
       _sum: {
         playtimeSecs: true,
@@ -320,35 +315,21 @@ export async function listComputers(options: {
     where.mode = options.mode;
   }
 
+  const now = new Date();
   const [computers, total] = await Promise.all([
     prisma.computer.findMany({
       where,
       orderBy: { name: "asc" },
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: {
-        sessions: {
-          where: { endedAt: null },
-          take: 1,
-          orderBy: { startedAt: "desc" },
-        },
-      },
+      include: computerFilters(now).include,
     }),
     prisma.computer.count({ where }),
   ]);
 
   const items = computers.map((computer) => {
-    const hasActiveSession = computer.sessions.length > 0;
-
-    return {
-      ...computer,
-      status: deriveStatus({
-        mode: computer.mode,
-        lastHeartbeat: computer.lastHeartbeat,
-        hasActiveSession,
-      }),
-      activeSession: hasActiveSession ? computer.sessions[0] : null,
-    };
+    const { currentSession, ...station } = toComputerWithStatus(computer, now);
+    return { ...station, sessions: computer.sessions, activeSession: currentSession };
   });
 
   return {

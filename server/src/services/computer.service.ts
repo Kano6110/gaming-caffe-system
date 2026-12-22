@@ -32,6 +32,17 @@ export class ComputerNotFoundError extends Error {
 // so a single dropped packet doesn't flip a PC's status incorrectly).
 const HEARTBEAT_STALE_MS = 60_000; // 60 seconds
 
+// Use one timestamp per request for the heartbeat and session cutoffs.
+export function computerFilters(now: Date) {
+  const online = { lastHeartbeat: { gt: new Date(now.getTime() - HEARTBEAT_STALE_MS) } };
+  const active = { endedAt: null, expiresAt: { gt: now } };
+  return {
+    online,
+    available: { ...online, mode: "AVAILABLE", sessions: { none: active } },
+    include: { sessions: { where: active, take: 1, orderBy: { startedAt: "desc" } } },
+  } as const;
+}
+
 export type DerivedStatus =
   | "MAINTENANCE"
   | "DISABLED"
@@ -50,59 +61,52 @@ export function deriveStatus(computer: {
   mode: ComputerMode;
   lastHeartbeat: Date | null;
   hasActiveSession: boolean;
-}): DerivedStatus {
+}, now = new Date()): DerivedStatus {
   if (computer.mode === "MAINTENANCE") return "MAINTENANCE";
   if (computer.mode === "DISABLED") return "DISABLED";
 
-  const isOnline =
-    computer.lastHeartbeat !== null &&
-    Date.now() - computer.lastHeartbeat.getTime() < HEARTBEAT_STALE_MS;
-
-  if (!isOnline) return "OFFLINE";
+  if (!isOnline(computer.lastHeartbeat, now)) return "OFFLINE";
   return computer.hasActiveSession ? "IN_USE" : "AVAILABLE";
 }
 
-// Shared query fragment: pull only the one active session (if any) alongside
-// each computer, so we can compute `hasActiveSession` without a second
-// round-trip per row.
-const withActiveSession = {
-  sessions: {
-    where: { endedAt: null, expiresAt: { gt: new Date() } },
-    take: 1,
-  },
-} satisfies Prisma.ComputerInclude;
+function isOnline(heartbeat: Date | null, now: Date) {
+  return heartbeat !== null && now.getTime() - heartbeat.getTime() < HEARTBEAT_STALE_MS;
+}
 
-function toComputerWithStatus<
+export function toComputerWithStatus<
   T extends { mode: ComputerMode; lastHeartbeat: Date | null; sessions: unknown[] }
->(computer: T) {
+>(computer: T, now: Date) {
   const { sessions, ...rest } = computer;
   const hasActiveSession = sessions.length > 0;
   return {
     ...rest,
+    isOnline: isOnline(computer.lastHeartbeat, now),
     status: deriveStatus({
       mode: computer.mode,
       lastHeartbeat: computer.lastHeartbeat,
       hasActiveSession,
-    }),
+    }, now),
     currentSession: hasActiveSession ? sessions[0] : null,
   };
 }
 
 export async function listComputers() {
+  const now = new Date();
   const computers = await prisma.computer.findMany({
-    include: withActiveSession,
+    include: computerFilters(now).include,
     orderBy: { name: "asc" },
   });
-  return computers.map(toComputerWithStatus);
+  return computers.map(computer => toComputerWithStatus(computer, now));
 }
 
 export async function getComputerById(id: string) {
+  const now = new Date();
   const computer = await prisma.computer.findUnique({
     where: { id },
-    include: withActiveSession,
+    include: computerFilters(now).include,
   });
   if (!computer) return null;
-  return toComputerWithStatus(computer);
+  return toComputerWithStatus(computer, now);
 }
 
 /**
