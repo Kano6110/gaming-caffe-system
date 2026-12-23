@@ -8,6 +8,7 @@ import {
   updateComputer,
   deleteComputer,
   ComputerNotFoundError,
+  ComputerRemovalError,
 } from "../services/computer.service";
 
 // Some Express/@types/express setups type route params as `string | string[]`
@@ -119,6 +120,9 @@ export async function deleteHandler(req: Request, res: Response) {
     await deleteComputer(getIdParam(req));
     return res.status(204).send();
   } catch (err) {
+    if (err instanceof ComputerRemovalError) {
+      return res.status(409).json({ error: err.message });
+    }
     if (err instanceof ComputerNotFoundError) {
       return res.status(404).json({ error: "Computer not found" });
     }

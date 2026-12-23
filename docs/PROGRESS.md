@@ -123,3 +123,74 @@ Used a hidden Electron renderer, a separate Express listener and real PostgreSQL
 Verified a single 12-second consumption entry for the expired session, zero balance, and agreement between the recharged customer's logout deduction and final balance. After rollback, zero temporary accounts and stations remained. This isolated run did not test concurrent transactions or physical launcher heartbeats.
 
 All 21 automated tests passed. Both TypeScript checks passed using --rootDir . on the server. A3 is complete. Next is A4 computer management.
+
+### A4.1 computer management audit — 2026-12-23
+
+Reviewed commit baf6ba9. No application code changed. Admin TypeScript and three existing API and computer status tests passed with simulated storage. A read-only PostgreSQL index check confirmed unique machineId and a non-unique sessions.computerId index.
+
+- **Registration and identity.** POST /comp/register creates or updates by machineId and preserves an existing display name. POST /comp/heartbeat refreshes IP and heartbeat without changing mode. Both require agent authentication. The launcher lacks persistent machine identity, registration, periodic heartbeat and a registered computerId in customer login. Physical PC behavior remains unverified.
+- **Admin interface.** Computers polls every five seconds and filters by all five statuses. ADMIN can rename, change mode and confirm removal. STAFF can read. Search is missing. A filtered-out computer can remain selected in the editor.
+- **Session admission.** Login checks occupancy separately from session creation. Concurrent logins could both pass. There is no database uniqueness guarantee for open sessions per station. Login also does not enforce maintenance, disabled or heartbeat status. These findings are from code inspection. Concurrent logins were not exercised.
+- **Removal.** The backend deletes without checking for an open session. The foreign key clears the computer reference on both historical and active sessions. Protect occupied stations before relying on removal.
+
+### A4.2 backend registration checks — 2026-12-23
+
+Tested the existing Express routes with PostgreSQL inside a rollback-only transaction. Both agent routes rejected missing authentication (401) and missing machine IDs (400). An unknown heartbeat returned 404 without creating a station. Registration produced an available station. Setting the test heartbeat 61 seconds in the past made it offline. A new heartbeat restored connectivity and updated the IP address.
+
+After an administrator renamed the station, repeated registration with the same machineId preserved its database ID, name and mode for both MAINTENANCE and DISABLED. Heartbeats advanced the timestamp without overriding either mode. Only one station existed for the test machineId. Rollback left zero temporary stations, users or sessions. Repeated API calls simulated a restart. No physical launcher was tested.
+
+### A4.2 launcher integration
+
+Electron stores a UUID in station-id under its userData directory. Identity survives restarts of the same OS user profile. Clearing the profile creates a new identity. Startup registers the station. A 15-second heartbeat refreshes the name and mode, and a 404 triggers registration again. Login uses the returned computerId. The main process keeps the agent credential and login token out of React.
+
+Provide AGENT_SECRET to the launcher process through the deployment environment. It must match the server setting. Never use a VITE_ prefix or commit the value. CAFE_API_URL defaults to http://localhost:5000. For other PCs configure the reachable café API base URL without a trailing slash. Start with npm start in launcher/. Missing credentials keep login disabled.
+
+Two Electron launches using a temporary profile and simulated API verified stable identity, station display, login, logout, unknown-heartbeat recovery, rename and maintenance lockout. The launcher compiler is too old for its existing bundler setting. Type checking passed with the admin compiler using --noEmit --ignoreDeprecations 6.0. Live launcher-to-server testing still needs an environment with the agent credential. The existing local countdown does not yet sync remote recharges or forced session endings.
+
+### A4.2 local integration verified
+
+For development on the server PC, use Node 22+ and run `npm run start:local` in launcher/ with the API running on port 5000. The helper reads AGENT_SECRET from server/.env and passes it to Forge without copying the file. Use normal `npm start` with separately provisioned settings on other PCs.
+
+Two hidden Electron launches shared a temporary profile and used a separate Express listener with real PostgreSQL in a rollback-only transaction. The admin API verified registration, rename persistence, one station ID across restarts, IN_USE with the correct customer, a heartbeat during play and AVAILABLE after logout. No temporary stations or accounts remained. The helper's configuration was checked separately with process launch stubbed. The integration test used a temporary Electron build, not a packaged installation or a separate physical PC.
+
+### A4.3 computer list and search
+
+Search matches partial names, IP addresses and machine IDs without case sensitivity. Status counts follow the search. Filters can be cleared together. A station hidden by a search, filter or poll loses its selection and draft. Details include the machine ID, heartbeat and IP.
+
+Admin TypeScript and both admin tests passed. Hidden Electron checks with simulated stations verified all three fields, combined filters, no matches, clearing and a selected station leaving the current filter on refresh. Checked widths of 940 and 1280 pixels.
+
+### A4.4 computer renaming
+
+The admin editor trims names, requires 1–64 characters, rejects unchanged submissions and provides Cancel, saving status and result messages. Staff have no rename form. A refreshed name that conflicts with an open draft blocks saving until the editor is reset. This client check cannot prevent simultaneous writes between polls. The server still accepts whitespace-only names sent directly to the API.
+
+Admin TypeScript and both admin tests passed. Electron with simulated requests verified length limits, whitespace, cancel, failure and retry, retaining a second station's draft during a delayed save, and detecting another rename on refresh. A4.2 previously verified restart persistence using PostgreSQL.
+
+### A4.5 station admission and concurrent login
+
+Customer session creation locks the station row in PostgreSQL and checks the current heartbeat, mode and occupancy before replacing a previous session. Unknown stations return 404. Offline, maintenance, disabled and occupied stations return 409. Staff login without a computer remains supported. Mode changes do not forcibly terminate existing sessions.
+
+An isolated PostgreSQL schema test verified both customer requests waiting on the same row lock, then one 200 and one 409, leaving exactly one open station session. Verified staff and admin sign-in and rejection of unknown, offline, maintenance and disabled stations. The schema was removed afterward. All 25 server and 2 admin regression tests passed. Server TypeScript passed with --rootDir .
+
+This guarantee relies on session writers using the locking path. No schema migration was added.
+
+### A4.5.1 maintenance during play
+
+Selecting Maintenance immediately blocks new logins and lets the current customer finish normally. Overview and Computers display Maintenance after session while occupied, then Maintenance until an administrator selects Available. The existing backend already enforces this behavior.
+
+Rollback-only PostgreSQL checks verified session continuity after a mode change and heartbeat, logout, automatic expiry and rejected re-entry. Electron verified both labels with simulated data. Admin TypeScript and three tests passed.
+
+### A4.6 safe computer removal
+
+Only administrators can remove an offline station with no unclosed sessions. Login and removal lock the same station row. Removal returns 409 if a heartbeat is current or billing is still open. The confirmation identifies the station and explains that history survives without a station link. Restarting a launcher may register it again.
+
+An isolated PostgreSQL race produced a successful login and a rejected removal. A rollback-only test preserved two closed sessions and the transaction records after removal. Electron checks with simulated stations covered cancel, a heartbeat during confirmation, and successful removal. Both TypeScript checks and all 29 regression tests passed.
+
+### A4.7 integration and permissions — 2026-12-23
+
+Two hidden Electron launcher runs used an isolated Express listener and real PostgreSQL in a rollback-only transaction. Verified registration, rename persistence, heartbeat during play, customer login and logout, maintenance without interruption, blocked re-entry, and removal after simulating a stale heartbeat. Both historical session rows survived removal. No temporary stations or accounts remained.
+
+Staff could list and inspect computers. Customers could not. Staff and customer writes to the computer management routes returned 403. Unauthenticated writes returned 401. Administrator actions succeeded when permitted by station state. A separate Electron admin test with simulated data verified staff search, disabled mode controls and absence of rename and removal controls.
+
+All 26 server and 3 admin tests passed. Admin TypeScript passed. Server used --rootDir . and launcher used the admin compiler with --ignoreDeprecations 6.0. Physical multi-PC deployment and packaged builds remain unverified. Server-side whitespace-only rename validation and simultaneous rename protection remain follow-ups.
+
+A4 computer management integration checks passed. Next is the A4 Git checkpoint, then A5 customer management.

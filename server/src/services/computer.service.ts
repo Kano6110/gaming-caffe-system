@@ -39,7 +39,10 @@ export function computerFilters(now: Date) {
   return {
     online,
     available: { ...online, mode: "AVAILABLE", sessions: { none: active } },
-    include: { sessions: { where: active, take: 1, orderBy: { startedAt: "desc" } } },
+    include: {
+      sessions: { where: active, take: 1, orderBy: { startedAt: "desc" } },
+      _count: { select: { sessions: { where: { endedAt: null } } } },
+    },
   } as const;
 }
 
@@ -73,13 +76,23 @@ function isOnline(heartbeat: Date | null, now: Date) {
   return heartbeat !== null && now.getTime() - heartbeat.getTime() < HEARTBEAT_STALE_MS;
 }
 
+// Login and removal take the same row lock before reading occupancy.
+export async function lockComputer(tx: Prisma.TransactionClient, id: string) {
+  const [station] = await tx.$queryRaw<{ mode: ComputerMode; lastHeartbeat: Date | null }[]>`
+    SELECT mode::text AS mode, "lastHeartbeat" FROM computers
+    WHERE id = ${id} FOR UPDATE
+  `;
+  return station;
+}
+
 export function toComputerWithStatus<
-  T extends { mode: ComputerMode; lastHeartbeat: Date | null; sessions: unknown[] }
+  T extends { mode: ComputerMode; lastHeartbeat: Date | null; sessions: unknown[]; _count?: { sessions: number } }
 >(computer: T, now: Date) {
-  const { sessions, ...rest } = computer;
+  const { sessions, _count, ...rest } = computer;
   const hasActiveSession = sessions.length > 0;
   return {
     ...rest,
+    hasOpenSession: (_count?.sessions ?? sessions.length) > 0,
     isOnline: isOnline(computer.lastHeartbeat, now),
     status: deriveStatus({
       mode: computer.mode,
@@ -138,18 +151,23 @@ export async function updateComputer(id: string, input: UpdateComputerInput) {
  * null, preserving revenue/usage reports. This function does nothing extra
  * to enforce that; it's guaranteed at the database level by the migration.
  */
+export class ComputerRemovalError extends Error {}
+
 export async function deleteComputer(id: string) {
-  try {
-    await prisma.computer.delete({ where: { id } });
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === "P2025"
-    ) {
-      throw new ComputerNotFoundError(id);
+  await prisma.$transaction(async (tx) => {
+    const station = await lockComputer(tx, id);
+    if (!station) throw new ComputerNotFoundError(id);
+    if (isOnline(station.lastHeartbeat, new Date())) {
+      throw new ComputerRemovalError("Computer is online. Stop the launcher and wait for it to go offline.");
     }
-    throw err;
-  }
+    // Keep even an expired session linked until its billing is finalized.
+    const open = await tx.session.findFirst({
+      where: { computerId: id, endedAt: null },
+      select: { id: true },
+    });
+    if (open) throw new ComputerRemovalError("This computer still has an open session.");
+    await tx.computer.delete({ where: { id } });
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 /**

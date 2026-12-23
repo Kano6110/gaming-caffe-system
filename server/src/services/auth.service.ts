@@ -2,7 +2,7 @@ import { Role } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { signAccessToken } from "../utils/jwt";
-import { createSession } from "./session.service";
+import { createSession, StationAdmissionError } from "./session.service";
 
 // Fields safe to ever send to the client. Never spread the raw Prisma
 // user object into a response — that's how passwordHash leaks.
@@ -84,22 +84,18 @@ export async function login(
     throw new AuthError("Admin/staff accounts do not log in from a computer", 400);
   }
 
-  if (computerId) {
-    const computerOccupied = await prisma.session.findFirst({
-      where: { computerId, endedAt: null, expiresAt: { gt: new Date() } },
-    });
-    if (computerOccupied) {
-      throw new AuthError("This computer is already in use", 409);
-    }
-  }
-
   // ADMIN/STAFF have no playtime concept and must always be able to log in
   // regardless of their (irrelevant, always-0) playtimeSecs value.
   if (user.role === "USER" && user.playtimeSecs <= 0) {
     throw new AuthError("No playtime remaining. Please recharge to continue.", 402);
   }
 
-  const session = await createSession(user.id, computerId);
+  const session = await createSession(user.id, computerId).catch((error) => {
+    if (error instanceof StationAdmissionError) {
+      throw new AuthError(error.message, error.statusCode);
+    }
+    throw error;
+  });
 
   const accessToken = signAccessToken({
     userId: user.id,

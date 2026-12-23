@@ -4,11 +4,12 @@ import { User, Lock, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { C } from "../theme";
 import { login } from "../utils/api";
 import Logo from "../components/Logo";
-import StationBadge from "../components/StationBadge";
+import StationBadge, { StationContext } from "../components/StationBadge";
 import NeonSign from "../components/NeonSign";
 import FloorGlow from "../components/FloorGlow";
 
 export default function LoginScreen({ onLogin }) {
+  const station = React.useContext(StationContext);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -20,7 +21,7 @@ export default function LoginScreen({ onLogin }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!username || !password || loading) return;
+    if (!station.ready || !username || !password || loading) return;
     setLoading(true);
     setError("");
     const result = await login(username, password);
@@ -29,7 +30,6 @@ export default function LoginScreen({ onLogin }) {
       onLogin({
         username: result.user.username,
         remainingSeconds: result.user.playtimeSecs,
-        accessToken: result.accessToken,
       });
     } else {
       setError(result.message);
@@ -89,7 +89,7 @@ export default function LoginScreen({ onLogin }) {
 
             <button
               type="submit"
-              disabled={!username || !password || loading}
+              disabled={!station.ready || !username || !password || loading}
               className="mt-1 flex items-center justify-center gap-2 rounded-xl py-3 text-[14px] font-bold transition-opacity disabled:opacity-40"
               style={{ background: C.lime, color: "#0A1400" }}
             >
@@ -113,6 +113,7 @@ export default function LoginScreen({ onLogin }) {
           </form>
         </div>
 
+        <div className="lg:hidden"><StationBadge /></div>
         <div className="text-[11px]" style={{ color: C.dim }}>Need help? Contact staff</div>
       </div>
 

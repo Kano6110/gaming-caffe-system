@@ -35,6 +35,30 @@ function setup(role, playtimeSecs) {
   return { session, balances, ledger };
 }
 
+for (const [label, mode, age, occupied, statusCode] of [
+  ["unknown", null, 0, false, 404],
+  ["offline", "AVAILABLE", 61000, false, 409],
+  ["missing heartbeat", "AVAILABLE", null, false, 409],
+  ["maintenance", "MAINTENANCE", 0, false, 409],
+  ["disabled", "DISABLED", 0, false, 409],
+  ["occupied", "AVAILABLE", 0, true, 409],
+]) {
+  test(`rejects ${label} station before replacing or billing a session`, async () => {
+    const { session, balances, ledger } = setup("USER", 300);
+    prisma.$queryRaw = async () => mode
+      ? [{ mode, lastHeartbeat: age === null ? null : new Date(Date.now() - age) }]
+      : [];
+    prisma.session.findFirst = async ({ where }) =>
+      where.computerId ? (occupied ? { id: "other" } : null) : session;
+    await assert.rejects(createSession(session.userId, "station"), {
+      statusCode,
+    });
+    assert.equal(session.endedAt, null);
+    assert.deepEqual(balances, []);
+    assert.deepEqual(ledger, []);
+  });
+}
+
 for (const role of ["ADMIN", "STAFF"]) {
   test(role + " stays signed in at zero balance until authentication expires", async () => {
     const { session } = setup(role, 0);

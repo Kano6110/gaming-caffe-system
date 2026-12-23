@@ -1,5 +1,5 @@
 import React from "react";
-import { C, STATUS, playtimeLevel } from "../theme";
+import { C, stationStatus, playtimeLevel } from "../theme";
 import RemainingTime from "../components/RemainingTime";
 import { getComputers, getActiveSessions } from "../utils/api";
 import usePoll from "../utils/usePoll";
@@ -79,7 +79,7 @@ export function Overview({ username, computers, sessions, computerPoll, sessionP
         <SectionStatus name="computers" items={computers} poll={computerPoll} empty="No computers registered yet." />
         <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))" }}>
           {computers?.map((c) => {
-            const st = STATUS[c.status] ?? STATUS.OFFLINE;
+            const st = stationStatus(c);
             return (
               <div key={c.id} className="flex flex-col gap-1.5 rounded-xl p-3" style={{ background: C.panelAlt, border: `1px solid ${C.border}` }}>
                 <div className="flex items-center justify-between">

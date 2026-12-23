@@ -23,6 +23,13 @@ export const STATUS = {
   DISABLED: { label: "Disabled", color: C.red },
 };
 
+export function stationStatus(computer) {
+  if (computer.status === "MAINTENANCE" && computer.currentSession) {
+    return { label: "Maintenance after session", color: C.amber };
+  }
+  return STATUS[computer.status] ?? STATUS.OFFLINE;
+}
+
 export function playtimeLevel(seconds) {
   if (!Number.isFinite(seconds)) return { label: "Unavailable", color: C.sub, low: false };
   if (seconds <= 300) return { label: "Critical", color: C.red, low: true };

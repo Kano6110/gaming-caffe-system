@@ -1,4 +1,5 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
+import { createStation } from './station';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 
@@ -26,14 +27,25 @@ const createWindow = () => {
     );
   }
 
-  // Open the DevTools.
-  mainWindow.webContents.openDevTools();
 };
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.on('ready', createWindow);
+app.on('ready', () => {
+  if (started) return;
+  const station = createStation(app.getPath('userData'), () => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send('station:changed', station.state());
+    }
+  });
+  ipcMain.handle('station:state', () => station.state());
+  ipcMain.handle('station:login', (_, username, password) => station.login(username, password));
+  ipcMain.handle('station:logout', () => station.logout());
+  app.once('before-quit', () => station.stop());
+  station.start();
+  createWindow();
+});
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits

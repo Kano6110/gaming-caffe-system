@@ -1,16 +1,44 @@
 import crypto from "crypto";
 import type { Prisma } from "../generated/prisma/client/client";
+import { deriveStatus, lockComputer } from "./computer.service";
 import { SessionEndReason } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { remainingPlaytime } from "../utils/playtime";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24h absolute session lifetime (safety net)
 
+export class StationAdmissionError extends Error {
+  constructor(message: string, public statusCode = 409) {
+    super(message);
+  }
+}
+
+async function checkStation(tx: Prisma.TransactionClient, computerId: string) {
+  // Hold the station lock until the session is committed. The next login
+  // checks occupancy in a separate read after acquiring the same lock.
+  const station = await lockComputer(tx, computerId);
+  if (!station) throw new StationAdmissionError("Computer not registered", 404);
+
+  const now = new Date();
+  const occupied = await tx.session.findFirst({
+    where: { computerId, endedAt: null, expiresAt: { gt: now } },
+    select: { id: true },
+  });
+  const status = deriveStatus({ ...station, hasActiveSession: !!occupied }, now);
+  switch (status) {
+    case "AVAILABLE": return;
+    case "IN_USE": throw new StationAdmissionError("This computer is already in use");
+    case "OFFLINE": throw new StationAdmissionError("This computer is offline");
+    case "MAINTENANCE": throw new StationAdmissionError("This computer is under maintenance");
+    case "DISABLED": throw new StationAdmissionError("This computer is disabled");
+  }
+}
+
 export async function createSession(userId: string, computerId?: string) {
   const token = crypto.randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   return prisma.$transaction(async (tx) => {
+    if (computerId) await checkStation(tx, computerId);
     // End any existing active session for this user first — one active
     // session per user, enforced here rather than at the DB level, since
     // "only one row where endedAt IS NULL" isn't expressible as a simple
@@ -23,10 +51,12 @@ export async function createSession(userId: string, computerId?: string) {
       await endSessionInternal(tx, existing, "SUPERSEDED_BY_NEW_LOGIN");
     }
 
+    const startedAt = new Date();
+    const expiresAt = new Date(startedAt.getTime() + SESSION_TTL_MS);
     return tx.session.create({
-      data: { userId, computerId, token, expiresAt },
+      data: { userId, computerId, token, startedAt, expiresAt },
     });
-  });
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 /**

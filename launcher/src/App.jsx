@@ -1,6 +1,8 @@
 import React from "react";
 import { useState, useEffect } from "react";
 import GlobalStyle from "./components/GlobalStyle";
+import { StationContext } from "./components/StationBadge";
+import { logout } from "./utils/api";
 import LoginScreen from "./screens/LoginScreen";
 import HomeScreen from "./screens/HomeScreen";
 import GamesScreen from "./screens/GamesScreen";
@@ -12,6 +14,17 @@ import SessionExpiredScreen from "./screens/SessionExpiredScreen";
 export default function App() {
   const [screen, setScreen] = useState("login");
   const [session, setSession] = useState(null);
+  const [station, setStation] = useState({ name: "Station", status: "Connecting", ready: false });
+
+  useEffect(() => {
+    if (!window.station) {
+      setStation({ name: "Station", status: "Open in Electron", ready: false });
+      return;
+    }
+    const unsubscribe = window.station.subscribe(setStation);
+    window.station.state().then(setStation);
+    return unsubscribe;
+  }, []);
 
   // Live countdown — in production this should read from your real
   // GET /sessions/:id/remaining endpoint periodically (e.g. every few
@@ -48,6 +61,7 @@ export default function App() {
   }
 
   function handleLogout() {
+    void logout();
     setSession(null);
     setScreen("login");
   }
@@ -59,11 +73,13 @@ export default function App() {
 
   return (
     <div className="h-screen w-full font-sans" style={{ colorScheme: "dark" }}>
+      <StationContext.Provider value={station}>
       <GlobalStyle />
       {screen === "login" && <LoginScreen onLogin={handleLogin} />}
       {screen === "home" && session && <HomeScreen session={session} onNavigate={handleNavigate} onLogout={handleLogout} />}
       {screen === "games" && <GamesScreen onNavigate={handleNavigate} />}
       {screen === "expired" && <SessionExpiredScreen onReturnToLogin={handleLogout} />}
+      </StationContext.Provider>
     </div>
   );
 }

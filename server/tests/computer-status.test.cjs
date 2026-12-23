@@ -7,6 +7,36 @@ require.cache[require.resolve("../src/lib/prisma.ts")] = { loaded: true, exports
 const computers = require("../src/services/computer.service.ts");
 const admin = require("../src/services/ADService/admin.service.ts");
 
+test("removal requires a locked, offline station with no unclosed sessions", async () => {
+  let station;
+  let open = false;
+  const removed = [];
+  prisma.$transaction = async run => run({
+    $queryRaw: async (sql, id) => {
+      assert.match(sql.join("?"), /FOR UPDATE/);
+      assert.equal(id, "desk");
+      return station ? [station] : [];
+    },
+    session: { findFirst: async ({ where }) => {
+      assert.deepEqual(where, { computerId: "desk", endedAt: null });
+      return open ? { id: "playing" } : null;
+    } },
+    computer: { delete: async ({ where }) => removed.push(where.id) },
+  });
+  const remove = () => computers.deleteComputer("desk");
+  await assert.rejects(remove(), computers.ComputerNotFoundError);
+  for (const mode of ["AVAILABLE", "MAINTENANCE", "DISABLED"]) {
+    station = { mode, lastHeartbeat: new Date() };
+    await assert.rejects(remove(), computers.ComputerRemovalError);
+    station.lastHeartbeat = null;
+    open = true;
+    await assert.rejects(remove(), computers.ComputerRemovalError);
+    open = false;
+    await remove();
+  }
+  assert.deepEqual(removed, ["desk", "desk", "desk"]);
+});
+
 test("heartbeat and mode are independent, with a strict 60-second cutoff", () => {
   const now = new Date(100000);
   for (const [age, online] of [[null, false], [59999, true], [60000, false], [60001, false]]) {
