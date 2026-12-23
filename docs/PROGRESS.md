@@ -194,3 +194,9 @@ Staff could list and inspect computers. Customers could not. Staff and customer 
 All 26 server and 3 admin tests passed. Admin TypeScript passed. Server used --rootDir . and launcher used the admin compiler with --ignoreDeprecations 6.0. Physical multi-PC deployment and packaged builds remain unverified. Server-side whitespace-only rename validation and simultaneous rename protection remain follow-ups.
 
 A4 computer management integration checks passed. Next is the A4 Git checkpoint, then A5 customer management.
+
+### Dashboard session lifetime — 2026-12-23
+
+A4 was saved at 935886d. New ADMIN and STAFF tokens now match the fixed 24-hour database session lifetime. Activity does not reset the clock. Customer tokens still use JWT_ACCESS_TTL, currently 15 minutes. Existing tokens keep their original expiry. Logout, revocation and another login to the same account can still end a session earlier.
+
+All 29 server tests passed, including simulated-clock expiry boundaries. Server TypeScript passed with --rootDir . and the local signing configuration produced 1,440 minutes for ADMIN and STAFF.

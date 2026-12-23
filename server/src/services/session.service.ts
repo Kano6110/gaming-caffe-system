@@ -5,7 +5,7 @@ import { SessionEndReason } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { remainingPlaytime } from "../utils/playtime";
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24h absolute session lifetime (safety net)
+import { SESSION_LIFETIME_SECONDS } from "../utils/session-lifetime";
 
 export class StationAdmissionError extends Error {
   constructor(message: string, public statusCode = 409) {
@@ -52,7 +52,7 @@ export async function createSession(userId: string, computerId?: string) {
     }
 
     const startedAt = new Date();
-    const expiresAt = new Date(startedAt.getTime() + SESSION_TTL_MS);
+    const expiresAt = new Date(startedAt.getTime() + SESSION_LIFETIME_SECONDS * 1000);
     return tx.session.create({
       data: { userId, computerId, token, startedAt, expiresAt },
     });
