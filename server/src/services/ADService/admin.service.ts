@@ -208,12 +208,13 @@ export async function createUserAccount(input: {
 }
 
 export async function setUserStatus(userId: string, isActive: boolean) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
   if (!user) {
     throw new AdminServiceError("User not found", 404);
   }
 
-  if (!isActive) {
+  // Customer access is checked at login. Let paid sessions finish normally.
+  if (!isActive && user.role !== "USER") {
     await endActiveSessionForUser(userId, "ADMIN_ENDED");
   }
 

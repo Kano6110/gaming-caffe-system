@@ -26,3 +26,9 @@ Staff create customer accounts, charge playtime and correct balances. Customer l
 10. **A10 Testing and packaging** — run integration checks and package the apps.
 
 Remaining launcher work includes backend integration, game launching and PC restrictions. Existing features may overlap later phases. Validate them before marking a phase complete.
+
+### Customer passwords — planned launcher and server work
+
+- Staff or administrators set the initial password when creating a customer account.
+- A signed-in customer may change their own password in the launcher by entering the current password and confirming a new one. The server must identify the customer from the authenticated session and verify the current password before saving the change.
+- Customers who forget their password must ask staff or an administrator for a reset. The launcher provides no self-service reset.

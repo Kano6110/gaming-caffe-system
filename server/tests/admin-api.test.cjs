@@ -36,7 +36,41 @@ test("admin client matches Express routes and request validation", async (t) => 
   substitute("../src/lib/prisma.ts", {
     prisma: {
       session: { findMany: matchingSessions, count: query => matchingSessions(query).length },
-      user: { count: () => 3, aggregate: () => ({ _sum: { playtimeSecs: 7200 } }) },
+      user: {
+        findUnique: ({ where }) => where.id === customer.id ? customer : user,
+        update: ({ where, data }) => ({ id: where.id, isActive: data.isActive }),
+        updateMany: ({ where, data }) => {
+          assert.equal(where.role, "USER");
+          if (where.id !== customer.id) return { count: 0 };
+          if ("username" in data) assert.deepEqual(data, { username: "renamed" });
+          else {
+            assert.deepEqual(Object.keys(data), ["passwordHash"]);
+            assert.ok(require("bcrypt").compareSync("test-only", data.passwordHash));
+          }
+          return { count: 1 };
+        },
+        count: () => 3,
+        aggregate: () => ({ _sum: { playtimeSecs: 7200 } }),
+        findFirst: ({ where, select }) => {
+          assert.equal(where.role, "USER");
+          assert.equal(select.passwordHash, undefined);
+          assert.equal(select.sessions.select.token, undefined);
+          assert.equal(select.playtimeTransactions.take, 5);
+          if (where.id !== customer.id) return null;
+          return { ...customer, playtimeSecs: 7200, sessions: [{ startedAt: active.startedAt, computer }],
+            playtimeTransactions: [] };
+        },
+        findMany: ({ where, skip, take, select }) => {
+          assert.equal(where.role, "USER");
+          assert.equal(where.isActive, false);
+          assert.equal(where.OR[0].username.contains, "customer");
+          assert.equal(skip, 20);
+          assert.equal(take, 20);
+          assert.equal(select.passwordHash, undefined);
+          return [{ id: customer.id, username: "customer", isActive: false, playtimeSecs: 7200,
+            sessions: [{ startedAt: active.startedAt }] }];
+        },
+      },
       computer: { count: () => 1 },
     },
   });
@@ -53,6 +87,7 @@ test("admin client matches Express routes and request validation", async (t) => 
   });
   substitute("../src/services/session.service.ts", {
     isSessionValid: async () => true,
+    endActiveSessionForUser: async (id, reason) => actions.push([id, reason]),
     endSession: async (id, reason) => actions.push([id, reason]),
   });
   substitute("../src/services/computer.service.ts", {
@@ -62,6 +97,7 @@ test("admin client matches Express routes and request validation", async (t) => 
     deleteComputer: async (id) => actions.push(["delete", id]),
   });
   substitute("../src/services/ADService/admin.service.ts", {
+    setUserStatus: require("../src/services/ADService/admin.service.ts").setUserStatus,
     getDashboardSummary: require("../src/services/ADService/admin.service.ts").getDashboardSummary,
     endSession: async (id) => ({ id }),
   });
@@ -75,7 +111,7 @@ test("admin client matches Express routes and request validation", async (t) => 
   const send = global.fetch;
   // Redirect all client requests to this isolated listener.
   t.mock.method(global, "fetch", (url, options) =>
-    send(`http://127.0.0.1:${server.address().port}${new URL(url).pathname}`, options));
+    send(`http://127.0.0.1:${server.address().port}${new URL(url).pathname}${new URL(url).search}`, options));
 
   const login = await api.login(user.username, "test-only");
   assert.deepEqual(login.user, user);
@@ -109,11 +145,39 @@ test("admin client matches Express routes and request validation", async (t) => 
   assert.equal(charge.user.id, customer.id);
   assert.deepEqual(charge.transaction, { seconds: 7200, actor: user.id });
 
+  await api.renameCustomer(customer.id, "  renamed  ");
+  await assert.rejects(api.renameCustomer(customer.id, " a "), /Username must/);
+  await assert.rejects(api.renameCustomer(user.id, "renamed"), /Customer not found/);
+  assert.equal((await api.setCustomerStatus(customer.id, false)).user.isActive, false);
+  assert.equal((await api.setCustomerStatus(customer.id, true)).user.isActive, true);
+  assert.deepEqual(actions, [["delete", computer.id]]);
+  await api.setCustomerStatus(user.id, false);
+  assert.deepEqual(actions.pop(), [user.id, "ADMIN_ENDED"]);
   user.role = "STAFF";
+  await assert.rejects(api.setCustomerStatus(customer.id, false), /Insufficient permissions/);
+  await assert.rejects(api.renameCustomer(customer.id, "renamed"), /Insufficient permissions/);
+  await assert.rejects(api.resetCustomerPassword(customer.id, "short"), /at least 8/);
+  await assert.rejects(api.resetCustomerPassword(user.id, "test-only"), /Customer not found/);
+  await api.resetCustomerPassword(customer.id, "test-only");
+  const profile = await api.getCustomer(customer.id);
+  assert.equal(profile.remainingSeconds, 5400);
+  assert.equal(profile.currentSession.computer.name, computer.name);
+  assert.deepEqual(profile.sessions, [session]);
+  await assert.rejects(api.getCustomer(user.id), /Customer not found/);
+  const filters = { search: "customer", isActive: "false", page: 2 };
+  const directory = await api.getCustomers(filters);
+  assert.deepEqual(directory.customers, [
+    { id: customer.id, username: "customer", isActive: false, remainingSeconds: 5400 },
+  ]);
+  await assert.rejects(api.getCustomers({ ...filters, page: 0 }), /Invalid customer filters/);
   assert.deepEqual((await api.getComputers()).computers, [computer]);
   await assert.rejects(api.updateComputer(computer.id, changes), /Insufficient permissions/);
   await assert.rejects(api.deleteComputer(computer.id), /Insufficient permissions/);
   await assert.rejects(api.endSession(session.id), /Insufficient permissions/);
+  user.role = "USER";
+  await assert.rejects(api.resetCustomerPassword(customer.id, "test-only"), /Insufficient permissions/);
+  await assert.rejects(api.getCustomer(customer.id), /Insufficient permissions/);
+  await assert.rejects(api.getCustomers(filters), /Insufficient permissions/);
   await api.logout();
   assert.deepEqual(actions, [["delete", computer.id], ["dashboard", "LOGGED_OUT"]]);
 });

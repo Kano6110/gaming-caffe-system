@@ -29,6 +29,25 @@ test("registration permissions", async (t) => {
   t.after(() => server.close());
   await require("node:events").once(server, "listening");
 
+  for (const [description, username, password] of [
+    ["blank username", "   ", "test-only"],
+    ["short trimmed username", "  ab ", "test-only"],
+    ["long username", "a".repeat(33), "test-only"],
+    ["short password", "sample", "short"],
+  ]) {
+    await t.test(description, async () => {
+      actor = "STAFF";
+      created.length = 0;
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer simulated" },
+        body: JSON.stringify({ username, password }),
+      });
+      assert.equal(response.status, 400);
+      assert.equal(created.length, 0);
+    });
+  }
+
   for (const [caller, role, status] of [
     [null, "USER", 401],
     ["USER", "USER", 403],

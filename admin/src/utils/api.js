@@ -23,7 +23,11 @@ async function req(path, options = {}) {
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "Request failed");
+  if (!res.ok) {
+    const error = new Error(typeof data.error === "string" ? data.error : "Request failed");
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 
@@ -39,6 +43,31 @@ async function requestList(path, key) {
 }
 
 export const getComputers = () => requestList("/comp", "computers");
+export const setCustomerStatus = (id, isActive) =>
+  req(`/admin/users/${encodeURIComponent(id)}/status`, {
+    method: "PATCH", body: JSON.stringify({ isActive }), signal: AbortSignal.timeout(15000),
+  });
+
+export const renameCustomer = (id, username) =>
+  req(`/customers/${encodeURIComponent(id)}/username`, { method: "PATCH", body: JSON.stringify({ username }) });
+export const resetCustomerPassword = (id, password) =>
+  req(`/customers/${encodeURIComponent(id)}/password`, { method: "PATCH", body: JSON.stringify({ password }) });
+
+export async function getCustomer(id) {
+  const data = await req(`/customers/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(15000) });
+  const customer = data?.customer;
+  if (customer?.id !== id || !Array.isArray(customer.sessions) || !Array.isArray(customer.transactions)) {
+    throw new Error("Invalid customer profile");
+  }
+  return customer;
+}
+
+export function getCustomers({ search, isActive, page }) {
+  const params = new URLSearchParams({ page: String(page) });
+  if (search) params.set("search", search);
+  if (isActive !== "") params.set("isActive", isActive);
+  return requestList(`/customers?${params}`, "customers");
+}
 export const updateComputer = (id, body) =>
   req(`/comp/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export const deleteComputer = (id) => req(`/comp/${id}`, { method: "DELETE" });

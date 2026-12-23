@@ -200,3 +200,53 @@ A4 computer management integration checks passed. Next is the A4 Git checkpoint,
 A4 was saved at 935886d. New ADMIN and STAFF tokens now match the fixed 24-hour database session lifetime. Activity does not reset the clock. Customer tokens still use JWT_ACCESS_TTL, currently 15 minutes. Existing tokens keep their original expiry. Logout, revocation and another login to the same account can still end a session earlier.
 
 All 29 server tests passed, including simulated-clock expiry boundaries. Server TypeScript passed with --rootDir . and the local signing configuration produced 1,440 minutes for ADMIN and STAFF.
+
+### A5.1 customer management audit — 2026-12-23
+
+Reviewed 36bf098. CustomersPage.jsx only lists users created while the page is mounted. Leaving the page clears the list, although PostgreSQL retains the accounts. Staff cannot look up returning customers from this screen. Creation and charging lack pending-submit protection. The two registration routes handle surrounding username whitespace differently.
+
+An isolated Express and PostgreSQL test verified staff creation of active customers with zero balance, rejection of duplicates and short names, and denial of privileged registration. Administrators could search by username or ID, filter by customer role, view a profile and its charge, disable login and re-enable the account. Staff could charge an hour but received 403 on administrator directory, detail and status routes. The transaction rolled back and no test accounts remained. Disabling during play was not exercised.
+
+The admin-only profile service includes the five latest sessions and transactions. The Customers UI has no saved directory, search, profile or activation controls. No username edit or password reset route was found.
+
+### A5.2 persistent customer directory
+
+GET /customers allows ADMIN and STAFF and enforces USER records only. Supports partial username or ID search, isActive filtering and pagination with 20 rows by default. The response includes ID, username, account status and remaining seconds adjusted for elapsed playtime. General user routes remain administrator-only.
+
+Customers now loads saved accounts, refreshes every five seconds, resets selection across filters and pages, and refreshes balances after charging. PostgreSQL rollback tests checked 22 results across two pages, role isolation, status filters, validation and elapsed time. Hidden Electron tests used simulated records for search, navigation, charging, account filtering and returning to the directory. All 32 regression tests passed. Both TypeScript checks passed using --rootDir . on the server.
+
+### A5.3 customer registration
+
+The registration form and /auth/register trim usernames before checking the 3–32 character limit. Passwords require at least eight characters. Confirmation stays in the form. Passwords are hidden on submission and cleared after success. The form prevents repeated submissions and explains duplicate names. Success refreshes the directory and selects the new customer.
+
+Two simultaneous inserts in an isolated PostgreSQL schema produced one account, one 201 and one 409. The test schema was removed. Electron with simulated responses verified validation, visibility, duplicate recovery, pending submission protection and selection. All 36 regression tests and both TypeScript checks passed using --rootDir . on the server.
+
+## A5.4 — Customer profiles
+
+Staff and administrators can open View profile from the customer directory. GET /customers/:id only returns customer accounts. It provides registration and account details, remaining playtime, the current station, up to five completed sessions and five recent playtime transactions.
+
+Express and PostgreSQL checks verified permissions, hidden staff accounts, active balances and history limits. The transaction rolled back with zero temporary records remaining. Electron at 940 × 650 with simulated responses verified retry, active and disabled profiles, empty history, layout and retained search and selection. The UI and live API were tested separately. All 3 admin and 33 server tests passed. Both TypeScript checks passed with --rootDir . on the server.
+
+## A5.5 — Customer account editing
+
+Administrators can edit customer usernames. Staff and administrators can reset customer passwords with confirmation. PATCH /customers/:id/username and PATCH /customers/:id/password restrict writes to USER accounts. Resets use the existing bcrypt helper, require at least eight characters and enforce a 72-byte limit. Current play sessions continue.
+
+PostgreSQL tests verified role limits, duplicate handling, trimmed names, password replacement and session continuity. A savepoint isolated the expected duplicate conflict. All temporary data rolled back. Electron tests with simulated responses covered both roles, duplicate recovery, password mismatch and successful updates. The UI and database were tested separately. All 36 regression tests and both TypeScript checks passed using --rootDir . for the server.
+
+## A5.6 — Customer account status
+
+Administrators can confirm enabling or disabling a customer in the profile. The existing PATCH /admin/users/:id/status route blocks new logins for disabled accounts. Current customer sessions continue with normal billing. Disabling staff or administrators still revokes their sessions immediately.
+
+PostgreSQL tests verified blocked login during and after play, normal logout and billing, reactivation and immediate staff and administrator revocation. No temporary records remained. Electron with simulated responses verified role visibility, cancellation, failure and retry, and filtered directory refresh. All 36 regression tests and both TypeScript checks passed with --rootDir . for the server.
+
+## A5.7 — Customer management integration passed
+
+The admin renderer ran in a hidden Electron window against Express and PostgreSQL with real requests. Staff registered a customer, charged three hours, encountered a duplicate username, viewed history and reset the password. The staff profile hid administrator controls. An administrator searched, renamed the customer, disabled the account during play, checked logout and consumption history, filtered disabled accounts and restored access.
+
+Customer login and logout used API requests from the test harness. The old password failed, the new password worked, disabling blocked new logins while the session continued, and reactivation restored login. The launcher UI, scheduled expiry and packaged application were outside this run.
+
+The initial station lookup failed because the test connection needed its PostgreSQL search path set for raw SQL as well as the Prisma schema. The corrected run passed. Both temporary schemas were removed. All 3 admin and 33 server regression tests and both TypeScript checks passed with --rootDir . on the server.
+
+A5 is complete. Next in A6.1, review playtime charging, corrections, consumption and transaction history before changing balance logic.
+
+Pending launcher integration — customer password changes require the current password. Only staff and administrators can reset forgotten passwords. The A5.5 reset flow exists. Customer self-service password changes remain unimplemented.

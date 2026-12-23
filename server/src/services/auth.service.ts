@@ -1,4 +1,4 @@
-import { Role } from "../generated/prisma/client/client";
+import { Prisma, Role } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { hashPassword, verifyPassword } from "../utils/password";
 import { signAccessToken } from "../utils/jwt";
@@ -40,10 +40,18 @@ export async function registerUser(
 
   const passwordHash = await hashPassword(plainPassword);
 
-  return prisma.user.create({
-    data: { username, passwordHash, role },
-    select: SAFE_USER_SELECT,
-  });
+  try {
+    return await prisma.user.create({
+      data: { username, passwordHash, role },
+      select: SAFE_USER_SELECT,
+    });
+  } catch (error) {
+    // A second registration can claim the name while the password is hashed.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new AuthError("Username already taken", 409);
+    }
+    throw error;
+  }
 }
 
 /**

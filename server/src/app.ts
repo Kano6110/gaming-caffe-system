@@ -1,6 +1,7 @@
 import express from "express";
 import authRoutes from "./routes/auth.routes";
 import computerRoutes from "./routes/computer.routes";
+import customerRoutes from "./routes/customer.routes";
 import sessionRoutes from "./routes/session.routes";
 import playtime from "./routes/playtime.routes";
 import adminRoutes from"./routes/ADroutes/admin.routes"
@@ -24,6 +25,7 @@ app.use(express.json());
 app.use("/auth", authRoutes);
 
 app.use("/comp",computerRoutes);
+app.use("/customers", customerRoutes);
 app.use("/sessions", sessionRoutes);
 
 app.use("/playtime",playtime)

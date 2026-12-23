@@ -4,7 +4,7 @@ import { registerUser, login, AuthError } from "../services/auth.service";
 import { endSession } from "../services/session.service";
 
 const registerSchema = z.object({
-  username: z.string().min(3).max(32),
+  username: z.string().trim().min(3).max(32),
   password: z.string().min(8),
   role: z.enum(["ADMIN", "STAFF", "USER"]).default("USER"),
 });
