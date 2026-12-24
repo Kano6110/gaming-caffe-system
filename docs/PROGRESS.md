@@ -250,3 +250,57 @@ The initial station lookup failed because the test connection needed its Postgre
 A5 is complete. Next in A6.1, review playtime charging, corrections, consumption and transaction history before changing balance logic.
 
 Pending launcher integration — customer password changes require the current password. Only staff and administrators can reset forgotten passwords. The A5.5 reset flow exists. Customer self-service password changes remain unimplemented.
+
+## A6.1 — Playtime audit, 2026-12-24
+
+Source review at 493830c found staff and admin charging up to 24 hours per request. The Customers page offers 1, 2, 3 and 5 hours. The API supports paginated transaction history, while the profile shows five recent entries. ADMIN_ADJUSTMENT exists in the schema. No correction endpoint or form was found.
+
+Active balances subtract elapsed seconds. Session end posts consumption. The server schedules expiry checks every 30 seconds. The expiry decision uses an earlier balance snapshot, so recharging during a sweep needs a fresh check before ending play. This specific timing risk remains untested.
+
+Isolated PostgreSQL service tests used migrated tables and controlled overlapping writes. The temporary schema was removed.
+
+- Calling the expiry sweep directly and then ending the same session again left zero balance, one consumption entry and TIME_EXPIRED. Timer scheduling was not tested.
+- Two concurrent endings after 10 minutes of a 60-minute balance recorded consumption twice. Stored balance was 50 minutes and transaction history summed to 40.
+- A concurrent 30-minute recharge and logout after 10 minutes of a 60-minute balance left 50 minutes stored despite 80 minutes in transaction history.
+
+Next in A6.2, protect session settlement and balance writes against overlapping requests, recheck expiry and add regression tests. Then address staff corrections, charge options and full transaction history. No application code changed during A6.1.
+
+## A6.2 — Concurrent billing and expiry
+
+Session creation and settlement now lock the account row before checking active sessions. Charge increments and deductions serialize on that row. Expiry rechecks the balance after locking. Replacement login commits the previous deduction and refuses new play if the balance is exhausted.
+
+Isolated PostgreSQL checks reproduced the A6.1 timing scenarios. Two endings produced one deduction and 50 minutes remaining. A concurrent recharge and logout left 80 minutes. Both balances matched transaction history. A recharge ahead of expiry kept the session open. Ordinary expiry produced one deduction and zero balance. The sweep was invoked directly. The temporary schema was removed.
+
+Server TypeScript passed with --rootDir . and all 37 server tests passed, including four new regression cases. No historical balances were modified. Next in A6.3, review charging options and staff input validation.
+
+## A6.3 — Charging options and confirmation
+
+The Customers page offers 15, 30 and 45 minutes, the existing 1, 2, 3 and 5 hour packages, and custom whole-minute durations up to 24 hours. Review charge shows the customer, current balance, added time and estimated result. The existing API receives fractional hours. The form blocks repeated confirmation while submitting. Unconfirmed requests prompt staff to check history before retrying. Separate requests across devices are still independent.
+
+Admin TypeScript and four tests passed. Conversion checks covered all 1,440 valid minute totals. Hidden Electron at 940 × 650 with simulated responses verified presets, cancellation, custom duration limits, balance preview, a double click sending one request and no automatic retry after a network failure. Live charging with the new UI remains for A6.6.
+
+Next in A6.4, implement staff and administrator balance corrections with an audit trail.
+
+## A6.4 — Manual playtime corrections
+
+Staff and administrators can open Correct balance in a customer profile. POST /playtime/corrections accepts a signed number of whole minutes (1–1440 in either direction) and a required reason of up to 250 characters. The profile previews the result and displays the reason and operator alongside recent corrections. The database migration added a nullable reason column for compatibility with previous entries and was applied to the configured database.
+
+PostgreSQL tests in a temporary schema verified concurrent deductions, customer-only targets, actor and reason, live balance checks and immediate expiry at zero. The schema was removed. Electron with simulated responses verified additions, removals, reason validation, preview, overdraw prevention and history refresh. Both TypeScript checks and all 41 regression tests passed. Full live UI integration remains for A6.6.
+
+Next in A6.5, add paginated customer transaction history.
+
+## A6.5 — Full playtime history
+
+View full history opens inside the customer profile. It lists ten transactions per page with timestamps, signed durations, activity, operators and correction reasons. Back to profile restores the summary. Staff and administrators can read customer transactions. The API validates IDs and page bounds, orders equal timestamps by ID and reads the count and rows from the same database snapshot per request. New entries can shift page boundaries between requests.
+
+Isolated PostgreSQL tests verified customer filtering and all 23 equal-time entries across three pages. The temporary schema was removed. Electron with simulated responses covered retry, empty history, navigation and returning to the profile. An initial final-page row-count assertion failed. Two reruns checking the current dialog passed with one entry on page three. Both TypeScript checks and all 41 regression tests passed.
+
+Next in A6.6, verify charging, corrections, billing and history together in Electron against the live API using isolated data.
+
+## A6.6 — Live playtime integration passed
+
+The hidden Electron admin renderer used real Express endpoints and migrated PostgreSQL tables in an isolated schema. Starting with 16 one-minute entries, staff cancelled a charge, double-clicked confirmation for a single 15-minute charge, added 65 custom minutes, credited 5 minutes and removed 3 minutes. The form blocked a 102-minute deduction. Customer login and logout used the API directly. Four seconds of play left 5,876 seconds (01:37:56) in the UI, database and transaction sum.
+
+Staff and admin each saw 10, 10 and 1 entries across three pages, including the operator, reasons and system consumption. The test targeted the open dialog because the closed charging dialog also remains mounted. Both TypeScript checks and all 41 regression tests passed. Separate database checks passed for simultaneous endings, recharges during logout and expiry, competing corrections and zero-balance termination. Both temporary schemas were removed.
+
+The test invoked the expiry sweep directly. Launcher UI, the scheduled timer and packaged builds remain outside this verification. A6 is complete. Next in A7.1, audit active sessions, history and termination.

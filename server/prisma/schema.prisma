@@ -103,6 +103,7 @@ model PlaytimeTransaction {
 
   amountSeconds Int             // signed: positive = added, negative = consumed/removed
   type          TransactionType
+  reason        String?         // Required by the API for new manual corrections.
 
   // Links a CONSUMPTION entry to the session that caused it. Null for
   // CHARGE and ADMIN_ADJUSTMENT, which aren't tied to a specific session.

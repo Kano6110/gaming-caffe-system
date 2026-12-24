@@ -19,6 +19,11 @@ function setup(role, playtimeSecs) {
   const balances = [];
   const ledger = [];
   prisma.$transaction = (run) => run(prisma);
+  prisma.$queryRaw = async (sql, id) => {
+    assert.match(sql.join("?"), /FROM users WHERE id = \? FOR NO KEY UPDATE/);
+    assert.equal(id, user.id);
+    return [{ id }];
+  };
   prisma.session = {
     findMany: async ({ where }) =>
       where.endedAt === session.endedAt && (!where.user || where.user.role === role) ? [session] : [],
@@ -29,7 +34,10 @@ function setup(role, playtimeSecs) {
   };
   prisma.user = {
     findUniqueOrThrow: async () => user,
-    update: async ({ data }) => balances.push(data.playtimeSecs),
+    update: async ({ data }) => {
+      user.playtimeSecs -= data.playtimeSecs.decrement;
+      balances.push(user.playtimeSecs);
+    },
   };
   prisma.playtimeTransaction = { create: async ({ data }) => ledger.push(data.amountSeconds) };
   return { session, balances, ledger };
@@ -85,6 +93,56 @@ test("customer exhaustion ends play and bills only the available seconds", async
   const { session, balances, ledger } = setup("USER", 30);
   await sweepExpiredSessions();
   assert.equal(session.endReason, "TIME_EXPIRED");
+  assert.deepEqual(balances, [0]);
+  assert.deepEqual(ledger, [-30]);
+});
+
+test("a second end request sees the first settlement after waiting for the account", async () => {
+  const { session, balances, ledger } = setup("USER", 300);
+  prisma.session.findUnique = async () => ({ ...session });
+  prisma.$queryRaw = async (sql) => {
+    assert.match(sql.join("?"), /FOR NO KEY UPDATE/);
+    session.endedAt = new Date();
+    session.endReason = "ADMIN_ENDED";
+    return [{ id: session.userId }];
+  };
+  const ended = await endSession(session.id, "LOGGED_OUT");
+  assert.equal(ended.endReason, "ADMIN_ENDED");
+  assert.deepEqual(balances, []);
+  assert.deepEqual(ledger, []);
+});
+
+test("logout retains a recharge committed while waiting for the account", async () => {
+  const { session, balances, ledger } = setup("USER", 3600);
+  prisma.$queryRaw = async () => {
+    session.user.playtimeSecs += 1800;
+    return [{ id: session.userId }];
+  };
+  await endSession(session.id, "LOGGED_OUT");
+  assert.equal(ledger.length, 1);
+  assert.ok(ledger[0] <= -60 && ledger[0] >= -62);
+  assert.deepEqual(balances, [5400 + ledger[0]]);
+});
+
+test("sweep leaves a recharged session running after an outdated zero balance scan", async () => {
+  const { session, balances, ledger } = setup("USER", 30);
+  prisma.$queryRaw = async () => {
+    session.user.playtimeSecs += 1800;
+    return [{ id: session.userId }];
+  };
+  await sweepExpiredSessions();
+  assert.equal(session.endedAt, null);
+  assert.deepEqual(balances, []);
+  assert.deepEqual(ledger, []);
+});
+
+test("replacement login settles an exhausted session without creating unpaid play", async () => {
+  const { session, balances, ledger } = setup("USER", 30);
+  prisma.$queryRaw = async ([sql]) => sql.includes("computers")
+    ? [{ mode: "AVAILABLE", lastHeartbeat: new Date() }] : [{ id: session.userId }];
+  prisma.session.findFirst = async ({ where }) => where.computerId ? null : session;
+  await assert.rejects(createSession(session.userId, "station"), { statusCode: 402 });
+  assert.ok(session.endedAt);
   assert.deepEqual(balances, [0]);
   assert.deepEqual(ledger, [-30]);
 });

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef } from "react";
-import { getCustomer } from "../utils/api";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { getCustomer, getPlaytimeHistory } from "../utils/api";
 import usePoll from "../utils/usePoll";
 import { X } from "lucide-react";
 import { C, fmtTime } from "../theme";
@@ -22,6 +22,60 @@ function History({ title, empty, children }) {
       <h3 className="mb-2 font-bold">{title}</h3>
       {children.length ? <ul className="divide-y divide-slate-700">{children}</ul>
         : <p className="text-sm text-slate-400">{empty}</p>}
+    </section>
+  );
+}
+
+function TransactionHistory({ customer, page, onPage }) {
+  const load = useCallback(() => getPlaytimeHistory(customer.id, page), [customer.id, page]);
+  const { data, error, pending, reload } = usePoll(load);
+  const pagination = data?.pagination;
+  return (
+    <section className="space-y-3">
+      <h2 className="break-all text-xl font-bold">Playtime history · {customer.username}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <Button disabled={page === 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <span className="text-sm text-slate-300" role="status">
+          {pagination && (pagination.total ? `Page ${page} of ${pagination.totalPages} · ${pagination.total} entries` : "No transactions yet.")}
+          {!data && !error && "Loading history…"}
+        </span>
+        <Button disabled={!pagination || page >= pagination.totalPages} onClick={() => onPage(page + 1)}>Next</Button>
+      </div>
+      {error && <div role="alert" className="flex items-center justify-between text-sm text-amber-300">
+        {data ? "Refresh failed. Showing the last loaded entries." : "Could not load history."}
+        <Button disabled={pending} onClick={reload}>Retry</Button>
+      </div>}
+      {data?.transactions.length > 0 && (
+        <div className="max-h-[48vh] overflow-y-auto rounded-xl bg-slate-900">
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="sticky top-0 bg-slate-700 text-xs text-slate-200">
+              <tr>
+                <th className="w-1/4 p-3">Date and time</th>
+                <th className="w-1/4 p-3">Activity</th>
+                <th className="p-3">Operator and reason</th>
+                <th className="w-28 p-3 text-right">Change</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-700">
+              {data.transactions.map(entry => (
+                <tr key={entry.id}>
+                  <td className="p-3 text-slate-300">{dateLabel(entry.createdAt)}</td>
+                  <td className="p-3">{types[entry.type] ?? "Adjustment"}</td>
+                  <td className="break-words p-3">
+                    {entry.type === "CONSUMPTION" ? "System" : entry.processedBy?.username ?? "Unknown operator"}
+                    {entry.type === "ADMIN_ADJUSTMENT" && (
+                      <p className="mt-1 text-xs text-slate-400">{entry.reason ?? "No reason recorded"}</p>
+                    )}
+                  </td>
+                  <td className="p-3 text-right font-bold tabular-nums" style={{ color: entry.amountSeconds < 0 ? C.red : C.green }}>
+                    {entry.amountSeconds < 0 ? "−" : "+"}{fmtTime(Math.abs(entry.amountSeconds))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
@@ -79,6 +133,11 @@ function ProfileDetails({ customer, children }) {
                 </span>
               </div>
               <p className="text-xs text-slate-400">{dateLabel(entry.createdAt)}</p>
+              {entry.type === "ADMIN_ADJUSTMENT" && (
+                <p className="mt-1 break-words text-xs text-slate-300">
+                  {entry.processedBy?.username ?? "Staff"} · {entry.reason ?? "No reason recorded"}
+                </p>
+              )}
             </li>
           ))}
         </History>
@@ -88,9 +147,13 @@ function ProfileDetails({ customer, children }) {
 }
 
 export default function CustomerProfile({ customerId, isAdmin, onUpdated, onClose }) {
+  const [historyPage, setHistoryPage] = useState(null);
   const load = useCallback(() => getCustomer(customerId), [customerId]);
   const { data: customer, error, pending, reload } = usePoll(load);
   const dialog = useRef(null);
+  useEffect(() => {
+    dialog.current.scrollTop = 0;
+  }, [historyPage]);
   useEffect(() => {
     dialog.current.showModal();
   }, []);
@@ -106,8 +169,14 @@ export default function CustomerProfile({ customerId, isAdmin, onUpdated, onClos
         <div role="alert" className="flex items-center justify-between gap-2 text-sm text-amber-300">
           {error}<Button disabled={pending} onClick={reload}>Retry</Button>
         </div>
+      ) : customer && historyPage ? (
+        <>
+          <Button className="mb-4" onClick={() => setHistoryPage(null)}>Back to profile</Button>
+          <TransactionHistory key={historyPage} customer={customer} page={historyPage} onPage={setHistoryPage} />
+        </>
       ) : customer ? (
         <ProfileDetails customer={customer}>
+          <Button onClick={() => setHistoryPage(1)}>View full history</Button>
           <CustomerActions customer={customer} isAdmin={isAdmin}
             onUpdated={() => Promise.all([reload(), onUpdated()])} />
         </ProfileDetails>

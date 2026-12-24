@@ -34,11 +34,18 @@ async function checkStation(tx: Prisma.TransactionClient, computerId: string) {
   }
 }
 
+// Charge increments take a conflicting row lock automatically. Read the session
+// after acquiring this lock so a waiting request sees any completed settlement.
+export async function lockAccount(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
+}
+
 export async function createSession(userId: string, computerId?: string) {
   const token = crypto.randomBytes(32).toString("hex");
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     if (computerId) await checkStation(tx, computerId);
+    await lockAccount(tx, userId);
     // End any existing active session for this user first — one active
     // session per user, enforced here rather than at the DB level, since
     // "only one row where endedAt IS NULL" isn't expressible as a simple
@@ -51,12 +58,20 @@ export async function createSession(userId: string, computerId?: string) {
       await endSessionInternal(tx, existing, "SUPERSEDED_BY_NEW_LOGIN");
     }
 
+    if (computerId) {
+      const account = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { playtimeSecs: true } });
+      if (account.playtimeSecs <= 0) return null;
+    }
+
     const startedAt = new Date();
     const expiresAt = new Date(startedAt.getTime() + SESSION_LIFETIME_SECONDS * 1000);
     return tx.session.create({
       data: { userId, computerId, token, startedAt, expiresAt },
     });
   }, { isolationLevel: "ReadCommitted" });
+  // Commit any final deduction on the previous session before rejecting login.
+  if (!created) throw new StationAdmissionError("No playtime remaining. Please recharge to continue.", 402);
+  return created;
 }
 
 /**
@@ -89,26 +104,33 @@ export async function isSessionValid(sessionId: string): Promise<boolean> {
  */
 export async function endSession(sessionId: string, reason: SessionEndReason) {
   return prisma.$transaction(async (tx) => {
+    const owner = await tx.session.findUnique({ where: { id: sessionId }, select: { userId: true } });
+    if (!owner) return null;
+    await lockAccount(tx, owner.userId);
     const session = await tx.session.findUnique({ where: { id: sessionId } });
     if (!session) return null;
     if (session.endedAt !== null) return session; // already ended — no-op, not an error
 
     return endSessionInternal(tx, session, reason);
-  });
+  }, { isolationLevel: "ReadCommitted" });
 }
 
 // Shared by createSession's supersede path and the public endSession —
 // keeps the billing math in exactly one place.
-async function endSessionInternal(
+// Caller must hold the account lock and use a session read under that lock.
+export async function endSessionInternal(
   tx: Prisma.TransactionClient,
   session: { id: string; userId: string; startedAt: Date },
   reason: SessionEndReason
 ) {
   const user = await tx.user.findUniqueOrThrow({ where: { id: session.userId } });
 
-  const elapsedSeconds = Math.floor((Date.now() - session.startedAt.getTime()) / 1000);
+  const endedAt = new Date();
+  const remaining = remainingPlaytime(user.playtimeSecs, session.startedAt, endedAt.getTime());
+  // A recharge can commit between the sweep's initial scan and the lock.
+  if (reason === "TIME_EXPIRED" && (user.role !== "USER" || remaining > 0)) return null;
   // Staff sessions authenticate the dashboard and never consume playtime.
-  const deduction = user.role === "USER" ? Math.min(elapsedSeconds, user.playtimeSecs) : 0;
+  const deduction = user.role === "USER" ? user.playtimeSecs - remaining : 0;
 
   // Only write a ledger entry if time was actually consumed — a session
   // ended at literally zero elapsed seconds (e.g. instant supersede) has
@@ -116,7 +138,7 @@ async function endSessionInternal(
   if (deduction > 0) {
     await tx.user.update({
       where: { id: user.id },
-      data: { playtimeSecs: user.playtimeSecs - deduction },
+      data: { playtimeSecs: { decrement: deduction } },
     });
 
     await tx.playtimeTransaction.create({
@@ -133,7 +155,7 @@ async function endSessionInternal(
 
   return tx.session.update({
     where: { id: session.id },
-    data: { endedAt: new Date(), endReason: reason },
+    data: { endedAt, endReason: reason },
   });
 }
 

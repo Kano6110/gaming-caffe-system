@@ -102,6 +102,11 @@ test("admin client matches Express routes and request validation", async (t) => 
     endSession: async (id) => ({ id }),
   });
   substitute("../src/services/playtime.service.ts", {
+    getUserTransactions: async (userId, page, pageSize) => ({
+      transactions: [{ userId, type: "CHARGE", amountSeconds: 900 }],
+      pagination: { page, pageSize, total: 11, totalPages: 2 },
+    }),
+    correctPlaytime: async (id, minutes, reason, actor) => ({ transaction: { id, minutes, reason, actor } }),
     chargeUser: async (id, seconds, actor) => ({ user: { id }, transaction: { seconds, actor } }),
   });
 
@@ -153,7 +158,18 @@ test("admin client matches Express routes and request validation", async (t) => 
   assert.deepEqual(actions, [["delete", computer.id]]);
   await api.setCustomerStatus(user.id, false);
   assert.deepEqual(actions.pop(), [user.id, "ADMIN_ENDED"]);
+  const history = await api.getPlaytimeHistory(customer.id, 2);
+  assert.deepEqual(history.pagination, { page: 2, pageSize: 10, total: 11, totalPages: 2 });
+  await assert.rejects(api.getPlaytimeHistory("invalid", 1), { status: 400 });
+  await assert.rejects(api.getPlaytimeHistory(customer.id, 0), { status: 400 });
   user.role = "STAFF";
+  assert.equal((await api.getPlaytimeHistory(customer.id, 1)).transactions[0].userId, customer.id);
+  const correction = await api.correctPlaytime(customer.id, -15, "  Wrong package  ");
+  assert.deepEqual(correction.transaction, { id: customer.id, minutes: -15, reason: "Wrong package", actor: user.id });
+  for (const minutes of [0, 1.5, 1441, -1441]) {
+    await assert.rejects(api.correctPlaytime(customer.id, minutes, "Wrong package"), { status: 400 });
+  }
+  await assert.rejects(api.correctPlaytime(customer.id, 15, "  "), { status: 400 });
   await assert.rejects(api.setCustomerStatus(customer.id, false), /Insufficient permissions/);
   await assert.rejects(api.renameCustomer(customer.id, "renamed"), /Insufficient permissions/);
   await assert.rejects(api.resetCustomerPassword(customer.id, "short"), /at least 8/);
@@ -175,6 +191,8 @@ test("admin client matches Express routes and request validation", async (t) => 
   await assert.rejects(api.deleteComputer(computer.id), /Insufficient permissions/);
   await assert.rejects(api.endSession(session.id), /Insufficient permissions/);
   user.role = "USER";
+  await assert.rejects(api.getPlaytimeHistory(customer.id, 1), { status: 403 });
+  await assert.rejects(api.correctPlaytime(customer.id, 15, "Wrong package"), { status: 403 });
   await assert.rejects(api.resetCustomerPassword(customer.id, "test-only"), /Insufficient permissions/);
   await assert.rejects(api.getCustomer(customer.id), /Insufficient permissions/);
   await assert.rejects(api.getCustomers(filters), /Insufficient permissions/);

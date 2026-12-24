@@ -43,6 +43,19 @@ async function requestList(path, key) {
 }
 
 export const getComputers = () => requestList("/comp", "computers");
+export async function getPlaytimeHistory(userId, page) {
+  const path = `/playtime/${encodeURIComponent(userId)}/transactions?page=${page}&pageSize=10`;
+  const data = await requestList(path, "transactions");
+  if (data.pagination?.page !== page || !Number.isInteger(data.pagination.totalPages)
+      || !Number.isInteger(data.pagination.total) || data.transactions.some(row => row.userId !== userId)) {
+    throw new Error("Invalid playtime history");
+  }
+  return data;
+}
+export const correctPlaytime = (userId, minutes, reason) =>
+  req("/playtime/corrections", {
+    method: "POST", body: JSON.stringify({ userId, minutes, reason }), signal: AbortSignal.timeout(15000),
+  });
 export const setCustomerStatus = (id, isActive) =>
   req(`/admin/users/${encodeURIComponent(id)}/status`, {
     method: "PATCH", body: JSON.stringify({ isActive }), signal: AbortSignal.timeout(15000),
@@ -79,6 +92,8 @@ export const endSession = (id) => req(`/admin/sessions/${id}/end`, { method: "PO
 
 // Playtime: your charge endpoint takes hours
 export const chargeUser = (userId, hours) =>
-  req("/playtime/charge", { method: "POST", body: JSON.stringify({ userId, hours }) });
+  req("/playtime/charge", {
+    method: "POST", body: JSON.stringify({ userId, hours }), signal: AbortSignal.timeout(15000),
+  });
 export const createCustomer = (username, password) =>
   req("/auth/register", { method: "POST", body: JSON.stringify({ username, password, role: "USER" }) });

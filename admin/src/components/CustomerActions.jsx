@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { renameCustomer, resetCustomerPassword, setCustomerStatus } from "../utils/api";
 import { Button, Input, ErrorNote } from "./ui";
+import PlaytimeCorrection from "./PlaytimeCorrection";
 
 export default function CustomerActions({ customer, isAdmin, onUpdated }) {
   const [mode, setMode] = useState(null);
@@ -54,6 +55,7 @@ export default function CustomerActions({ customer, isAdmin, onUpdated }) {
     <div className="flex flex-wrap gap-2">
       {isAdmin && <Button onClick={() => changeMode("username")}>Edit username</Button>}
       <Button onClick={() => changeMode("password")}>Reset password</Button>
+      <Button onClick={() => changeMode("correction")}>Correct balance</Button>
       {isAdmin && (
         <Button variant={customer.isActive ? "dangerGhost" : "ghost"}
           onClick={() => changeMode(customer.isActive ? "disable" : "enable")}>
@@ -62,6 +64,14 @@ export default function CustomerActions({ customer, isAdmin, onUpdated }) {
       )}
       {message && <p role="status" className="w-full text-sm text-emerald-300">{message}</p>}
     </div>
+  );
+
+  if (mode === "correction") return (
+    <PlaytimeCorrection customer={customer} onCancel={() => changeMode(null)} onSaved={async () => {
+      await onUpdated();
+      changeMode(null);
+      setMessage("Balance correction recorded.");
+    }} />
   );
 
   if (changingStatus) return (

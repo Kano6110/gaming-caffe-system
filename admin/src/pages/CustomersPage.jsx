@@ -4,9 +4,8 @@ import { createCustomer, chargeUser, getCustomers } from "../utils/api";
 import usePoll from "../utils/usePoll";
 import CustomerRegistration from "../components/CustomerRegistration";
 import CustomerProfile from "../components/CustomerProfile";
+import PlaytimeCharge from "../components/PlaytimeCharge";
 import { Panel, Button, Input, PageHeader, ErrorNote } from "../components/ui";
-
-const PACKS = [1, 2, 3, 5];
 
 const firstPage = { search: "", isActive: "", page: 1 };
 
@@ -16,7 +15,6 @@ export default function CustomersPage({ user }) {
   const [saving, setSaving] = useState(false);
   const [selId, setSelId] = useState(null);
   const [profileId, setProfileId] = useState(null);
-  const [hours, setHours] = useState(3);
   const [msg, setMsg] = useState({ ok: "", err: "" });
   // Wait for a pause in typing before sending the next search.
   useEffect(() => {
@@ -60,15 +58,19 @@ export default function CustomersPage({ user }) {
     } finally { setSaving(false); }
   }
 
-  async function charge() {
+  async function charge(minutes) {
     if (saving || !sel || error) return;
     setSaving(true);
     setMsg({ ok: "", err: "" });
     try {
-      await chargeUser(sel.id, hours);
-      setMsg({ ok: `Added ${hours} h to ${sel.username}`, err: "" });
+      await chargeUser(sel.id, minutes / 60);
+      setMsg({ ok: `Added ${fmtTime(minutes * 60)} to ${sel.username}.`, err: "" });
       await reload();
-    } catch (e) { setMsg({ ok: "", err: e.message }); }
+    } catch (e) {
+      setMsg({ ok: "", err: e.status && e.status < 500 ? e.message
+        : "Charge unconfirmed. Check the customer's recent playtime before trying again." });
+      await reload();
+    }
     finally { setSaving(false); }
   }
 
@@ -146,15 +148,9 @@ export default function CustomersPage({ user }) {
                 </>
               )}
             </div>
-            <div className="grid grid-cols-4 gap-2">
-              {PACKS.map((h) => (
-                <button key={h} disabled={saving} onClick={() => setHours(h)} className="rounded-lg py-3 text-sm font-extrabold"
-                  style={{ background: hours === h ? C.accent : C.panelAlt, color: hours === h ? "#17112B" : C.text, border: `1px solid ${hours === h ? C.accent : C.border}` }}>
-                  {h} h
-                </button>
-              ))}
-            </div>
-            <Button variant="primary" disabled={!sel || saving || !!error} onClick={charge}>Add {hours} {hours === 1 ? "hour" : "hours"}</Button>
+            {sel && <PlaytimeCharge key={sel.id} customer={sel} disabled={saving || !!error} onCharge={charge} />}
+            {msg.ok && <p role="status" className="text-sm" style={{ color: C.green }}>{msg.ok}</p>}
+            <ErrorNote msg={msg.err} />
           </Panel>
 
           <CustomerRegistration disabled={saving} onCreate={create} />
@@ -164,8 +160,6 @@ export default function CustomersPage({ user }) {
               return reload();
             }} onClose={() => setProfileId(null)} />}
 
-          {msg.ok && <p role="status" className="text-sm" style={{ color: C.green }}>{msg.ok}</p>}
-          <ErrorNote msg={msg.err} />
         </div>
       </div>
     </div>

@@ -74,7 +74,8 @@ export async function getCustomer(id: string) {
       playtimeTransactions: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 5,
-        select: { id: true, type: true, amountSeconds: true, createdAt: true },
+        select: { id: true, type: true, amountSeconds: true, createdAt: true, reason: true,
+          processedBy: { select: { username: true } } },
       },
     },
   });
