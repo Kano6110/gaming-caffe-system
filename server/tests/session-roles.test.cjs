@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const prisma = {};
 const db = require.resolve("../src/lib/prisma.ts");
 require.cache[db] = { loaded: true, exports: { prisma } };
-const { createSession, endSession, isSessionValid } = require("../src/services/session.service.ts");
+const { createSession, endSession, isSessionValid, getRemainingSeconds } = require("../src/services/session.service.ts");
 const { sweepExpiredSessions } = require("../src/utils/session.sweep.job.ts");
 
 function setup(role, playtimeSecs) {
@@ -88,6 +88,48 @@ for (const role of ["ADMIN", "STAFF"]) {
     }
   });
 }
+
+for (const action of ["sweep", "ADMIN_ENDED", "LOGGED_OUT", "replacement"]) {
+  test("24-hour cutoff preserves unused credit during " + action, async t => {
+    const now = Date.now();
+    t.mock.method(Date, "now", () => now);
+    const { session, balances, ledger } = setup("USER", 30 * 3600);
+    session.startedAt = new Date(now - 25 * 3600000);
+    session.expiresAt = new Date(now - 3600000);
+    if (action === "sweep") await sweepExpiredSessions();
+    else if (action === "replacement") await createSession(session.userId);
+    else await endSession(session.id, action);
+    await endSession(session.id, "ADMIN_ENDED");
+    assert.equal(session.endReason, "TIME_EXPIRED");
+    assert.equal(+session.endedAt, +session.expiresAt);
+    assert.deepEqual(balances, [21600]);
+    assert.deepEqual(ledger, [-86400]);
+  });
+}
+
+test("customer termination cannot end staff sign-ins", async () => {
+  const { session } = setup("STAFF", 0);
+  prisma.session.findUnique = async ({ where, select }) => {
+    assert.equal(select.token, undefined);
+    return where.user?.role === "USER" ? null : session;
+  };
+  assert.equal(await endSession(session.id, "ADMIN_ENDED", true), null);
+  assert.equal(session.endedAt, null);
+  assert.equal(await getRemainingSeconds(session.id), null);
+  await endSession(session.id, "LOGGED_OUT");
+  assert.equal(session.endReason, "LOGGED_OUT");
+});
+
+test("session access and remaining time stop exactly at expiry", async t => {
+  const { session } = setup("USER", 300);
+  let now = +session.expiresAt - 1;
+  t.mock.method(Date, "now", () => now);
+  assert.equal(await isSessionValid(session.id), true);
+  assert.ok(await getRemainingSeconds(session.id) > 0);
+  now++;
+  assert.equal(await isSessionValid(session.id), false);
+  assert.equal(await getRemainingSeconds(session.id), null);
+});
 
 test("customer exhaustion ends play and bills only the available seconds", async () => {
   const { session, balances, ledger } = setup("USER", 30);

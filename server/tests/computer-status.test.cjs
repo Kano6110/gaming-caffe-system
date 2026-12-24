@@ -58,6 +58,8 @@ test("list, detail and dashboard agree when a session expires between requests",
   const expiry = new Date(101000);
   const read = ({ include }) => {
     const { where } = include.sessions;
+    assert.equal(include.sessions.select.token, undefined);
+    assert.equal(include.sessions.select.id, true);
     assert.equal(where.endedAt, null);
     return { ...station, sessions: expiry > where.expiresAt.gt ? [{ id: "playing" }] : [] };
   };

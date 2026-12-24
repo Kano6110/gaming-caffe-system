@@ -1,4 +1,5 @@
 import { ComputerMode, Prisma } from "../generated/prisma/client/client";
+import { sessionFields } from "../utils/session-fields";
 import { prisma } from "../lib/prisma";
 
 interface RegisterInput {
@@ -40,7 +41,7 @@ export function computerFilters(now: Date) {
     online,
     available: { ...online, mode: "AVAILABLE", sessions: { none: active } },
     include: {
-      sessions: { where: active, take: 1, orderBy: { startedAt: "desc" } },
+      sessions: { where: active, select: sessionFields, take: 1, orderBy: { startedAt: "desc" } },
       _count: { select: { sessions: { where: { endedAt: null } } } },
     },
   } as const;

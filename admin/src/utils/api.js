@@ -86,9 +86,18 @@ export const updateComputer = (id, body) =>
 export const deleteComputer = (id) => req(`/comp/${id}`, { method: "DELETE" });
 
 export const getActiveSessions = () => requestList("/sessions/active", "sessions");
-export const getSessionHistory = () => requestList("/sessions/history", "sessions");
+export async function getSessionHistory({ page = 1, search = "" } = {}) {
+  const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+  if (search) params.set("search", search);
+  const data = await requestList(`/sessions/history?${params}`, "sessions");
+  if (data.pagination?.page !== page || !Number.isInteger(data.pagination.totalPages)
+      || !Number.isInteger(data.pagination.total)) throw new Error("Invalid session history");
+  return data;
+}
 // Target the selected session even if the customer has since logged in again.
-export const endSession = (id) => req(`/admin/sessions/${id}/end`, { method: "POST" });
+export const endSession = (id) => req(`/admin/sessions/${encodeURIComponent(id)}/end`, {
+  method: "POST", signal: AbortSignal.timeout(15000),
+});
 
 // Playtime: your charge endpoint takes hours
 export const chargeUser = (userId, hours) =>

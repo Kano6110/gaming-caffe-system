@@ -304,3 +304,59 @@ The hidden Electron admin renderer used real Express endpoints and migrated Post
 Staff and admin each saw 10, 10 and 1 entries across three pages, including the operator, reasons and system consumption. The test targeted the open dialog because the closed charging dialog also remains mounted. Both TypeScript checks and all 41 regression tests passed. Separate database checks passed for simultaneous endings, recharges during logout and expiry, competing corrections and zero-balance termination. Both temporary schemas were removed.
 
 The test invoked the expiry sweep directly. Launcher UI, the scheduled timer and packaged builds remain outside this verification. A6 is complete. Next in A7.1, audit active sessions, history and termination.
+
+## A7.1 — Session audit at 997bd43
+
+An isolated PostgreSQL service and controller test confirmed normal occupancy blocks a second login. With a 30-hour balance, a simulated 25-hour-old session exceeded its 24-hour cap. Authentication rejected it and the station became available, but the sweep left it open. After a second customer started, the active list showed two rows on the same station. Ending the old session charged 90,000 seconds instead of 86,400. The test schema was removed.
+
+The history controller returned staff sign-ins and a session token field. No token values were printed. Source inspection also found unrestricted session fields in detail and termination responses. The admin UI only loads the first 20 history entries, displays start times without dates and offers immediate administrator termination without confirmation.
+
+Next in A7.2, align session expiry, occupancy, remaining time and billing at the hard cap. Then restrict response fields, separate customer history from staff authentication, add pagination and confirm termination. No application code changed during this audit.
+
+## A7.2 — Customer session cutoff
+
+Billing and account previews stop counting elapsed time at the stored expiry. An expired customer session closes with TIME_EXPIRED and its original expiry timestamp even when cleanup runs late. Active lists, dashboard counts, profile station visibility, session validity and remaining-time lookup now honor that cutoff before settlement.
+
+Isolated PostgreSQL checks repeated the 25-hour scenario. Both active lists showed only the new occupant. The old session billed 86,400 seconds once and retained six of the initial 30 hours. Overlapping charge, correction and settlement checks passed. The expiry sweep was invoked directly. All temporary schemas were removed. Server TypeScript passed with --rootDir . and 42 server tests passed, including five new cases. Existing historical records were unchanged.
+
+Next in A7.3, restrict session response fields and separate customer history from staff logins. The A7.2 test still observed staff sign-ins and a token field in history.
+
+## A7.3 — Session privacy and permissions
+
+Session and computer queries now select explicit response fields. Customer session history, totals for that history, detail, remaining time and both administrative play-termination routes filter by customer role. Staff and admins can view customer sessions. Only administrators can force-end play. Account deactivation and personal logout still end authentication sessions independently.
+
+Express tests with temporary PostgreSQL accounts verified customer-only history counts, session and nested computer fields, both termination routes, repeat termination, staff logout and account revocation. The test schema was removed. Server TypeScript passed with --rootDir . and all 43 server tests passed. No UI changes in this step.
+
+Next in A7.4, improve the live sessions view, including search, elapsed time and clear loading and refresh states.
+
+## A7.4 — Active sessions interface
+
+Staff and administrators can search by username or station and see matching and total counts, the overall low-time count, local start dates and times, elapsed time and server-provided remaining playtime. Elapsed time uses the admin clock at each successful refresh. The page refreshes every five seconds and offers manual refresh. Failed refreshes preserve the last rows with a warning and disable administrator termination until recovery.
+
+Admin TypeScript and four regression tests passed. Hidden Electron at 940 × 650 with simulated responses verified both roles, loading, search, warning levels, stale data, retry, history switching, layout and automatic refresh to an empty list. Live API integration remains for A7.7. Next in A7.5, add paginated history, end times and durations. Termination confirmation remains for A7.6.
+
+## A7.5 — Customer session history
+
+History displays ten completed sessions per page, local start and end dates and times, elapsed duration and readable end reasons. Server-side username and station search filters the rows and count together. Changing the search returns to page one. Switching between Active and History preserves the search and page.
+
+Express and isolated PostgreSQL tests verified 21 matching sessions with the same start time across three pages, case-insensitive search, literal percent and underscore matching, and exclusion of staff logins. The temporary schema was removed. Electron with simulated responses verified both roles, labels, timestamps, duration, page controls, search and tab switching. Both TypeScript checks, 43 server tests and four admin tests passed. End-to-end UI verification remains for A7.7.
+
+Next in A7.6, add administrator confirmation before ending the selected session.
+
+## A7.6 — Administrator termination confirmation
+
+End opens a confirmation with the customer, station, elapsed time and remaining credit. Cancel receives initial focus. The dialog follows the original session ID and disables confirmation after a refresh failure or disappearance of that session. The request is guarded against double submission and times out after 15 seconds. An uncertain result prompts a list check and both lists refresh.
+
+Admin TypeScript and four admin tests passed. A hidden Electron test with simulated responses exposed delayed cancellation when reopening quickly. After switching to immediate selection clearing, the rerun passed for role visibility, cancellation, stale data, replacement login, double-click protection, failure recovery and successful termination. An isolated Express and PostgreSQL test verified that ending an old ID leaves the replacement session active. The test schema was removed.
+
+Next in A7.7, verify the complete session workflow in Electron against the live API.
+
+## A7.7 — Live session integration passed
+
+The hidden Electron admin renderer used Express and migrated PostgreSQL tables in an isolated schema. Staff saw active play and paginated customer history without termination controls. A second login on the occupied station was rejected. An administrator cancelled termination, then kept the confirmation open while the customer moved to another station. The old confirmation became unavailable. Double-clicking confirmation for the new session ended it once. History showed New login and Ended by admin.
+
+The two sessions consumed seven seconds in total, leaving 3,593 of 3,600 seconds. Each session had one consumption record matching its duration. The real 30-second sweep timer ended a separate six-second balance, billed exactly six seconds once and left zero credit. The UI showed Time expired. No active customer sessions remained and all three test stations were available.
+
+Customer sign-ins used API calls. The launcher UI and packaged builds were outside this run. Both TypeScript checks, four admin tests and 43 server tests passed. Separate Express checks verified role boundaries, response fields and search pagination. Both temporary schemas were removed.
+
+A7 is complete. Next in A8.1, audit real-time communication needs and existing refresh behavior.

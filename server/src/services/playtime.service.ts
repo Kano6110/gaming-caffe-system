@@ -19,19 +19,21 @@ export async function correctPlaytime(userId: string, minutes: number, reason: s
     if (!user) throw new PlaytimeError("Customer not found", 404);
 
     const session = await tx.session.findFirst({ where: { userId, endedAt: null } });
-    const available = session ? remainingPlaytime(user.playtimeSecs, session.startedAt) : user.playtimeSecs;
+    const now = Date.now();
+    const available = session ? remainingPlaytime(user.playtimeSecs, session, now) : user.playtimeSecs;
     if (available + amountSeconds < 0) {
       throw new PlaytimeError("Correction exceeds remaining playtime. Refresh the balance and try again.", 409);
     }
     // Settle expired play first so a credit is not consumed by overdue time.
-    if (session && available === 0) await endSessionInternal(tx, session, "TIME_EXPIRED");
+    const expired = session && (available === 0 || session.expiresAt.getTime() <= now);
+    if (expired) await endSessionInternal(tx, session, "TIME_EXPIRED");
     await tx.user.update({
       where: { id: userId }, data: { playtimeSecs: { increment: amountSeconds } }, select: { id: true },
     });
     const transaction = await tx.playtimeTransaction.create({
       data: { userId, amountSeconds, reason, processedById, type: "ADMIN_ADJUSTMENT" },
     });
-    if (session && available > 0 && amountSeconds < 0) {
+    if (session && !expired && amountSeconds < 0) {
       // Recheck the clock and end only if the corrected balance is exhausted.
       await endSessionInternal(tx, session, "TIME_EXPIRED");
     }

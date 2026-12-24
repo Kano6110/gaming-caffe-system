@@ -35,7 +35,24 @@ test("admin client matches Express routes and request validation", async (t) => 
     : [session];
   substitute("../src/lib/prisma.ts", {
     prisma: {
-      session: { findMany: matchingSessions, count: query => matchingSessions(query).length },
+      $transaction: queries => Promise.all(queries),
+      session: {
+        findMany: query => {
+          assert.ok(query.select);
+          assert.equal(query.select.token, undefined);
+          if (!query.where.userId) assert.equal(query.where.user.role, "USER");
+          if (query.where.OR) {
+            assert.equal(query.where.OR[0].user.username.contains, "PC\\_1");
+            assert.equal(query.where.OR[1].computer.name.mode, "insensitive");
+            assert.equal(query.skip, 10);
+          }
+          return matchingSessions(query);
+        },
+        count: query => {
+          assert.equal(query.where.user.role, "USER");
+          return matchingSessions(query).length;
+        },
+      },
       user: {
         findUnique: ({ where }) => where.id === customer.id ? customer : user,
         update: ({ where, data }) => ({ id: where.id, isActive: data.isActive }),
@@ -57,7 +74,7 @@ test("admin client matches Express routes and request validation", async (t) => 
           assert.equal(select.sessions.select.token, undefined);
           assert.equal(select.playtimeTransactions.take, 5);
           if (where.id !== customer.id) return null;
-          return { ...customer, playtimeSecs: 7200, sessions: [{ startedAt: active.startedAt, computer }],
+          return { ...customer, playtimeSecs: 7200, sessions: [{ startedAt: active.startedAt, expiresAt: active.expiresAt, computer }],
             playtimeTransactions: [] };
         },
         findMany: ({ where, skip, take, select }) => {
@@ -68,7 +85,7 @@ test("admin client matches Express routes and request validation", async (t) => 
           assert.equal(take, 20);
           assert.equal(select.passwordHash, undefined);
           return [{ id: customer.id, username: "customer", isActive: false, playtimeSecs: 7200,
-            sessions: [{ startedAt: active.startedAt }] }];
+            sessions: [{ startedAt: active.startedAt, expiresAt: active.expiresAt }] }];
         },
       },
       computer: { count: () => 1 },
@@ -144,6 +161,9 @@ test("admin client matches Express routes and request validation", async (t) => 
   openSessions.shift();
   await checkActivity([]);
   assert.deepEqual((await api.getSessionHistory()).sessions, [session]);
+  assert.equal((await api.getSessionHistory({ page: 2, search: " PC_1 " })).pagination.page, 2);
+  await assert.rejects(api.getSessionHistory({ search: "x".repeat(101) }), { status: 400 });
+  await assert.rejects(api.getSessionHistory({ page: 0 }), { status: 400 });
   assert.equal((await api.endSession(session.id)).session.id, session.id);
   assert.deepEqual((await api.createCustomer(customer.username, "test-only")).user, customer);
   const charge = await api.chargeUser(customer.id, 2);

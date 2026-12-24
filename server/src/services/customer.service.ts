@@ -40,7 +40,7 @@ export async function listCustomers({ page, pageSize, search, isActive }: Custom
           where: { endedAt: null },
           orderBy: { startedAt: "desc" },
           take: 1,
-          select: { startedAt: true },
+          select: { startedAt: true, expiresAt: true },
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -54,7 +54,7 @@ export async function listCustomers({ page, pageSize, search, isActive }: Custom
   const customers = rows.map(({ sessions, playtimeSecs, ...customer }) => ({
     ...customer,
     remainingSeconds: sessions.length
-      ? remainingPlaytime(playtimeSecs, sessions[0].startedAt, now)
+      ? remainingPlaytime(playtimeSecs, sessions[0], now)
       : playtimeSecs,
   }));
   return { customers, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
@@ -69,7 +69,7 @@ export async function getCustomer(id: string) {
         where: { endedAt: null },
         orderBy: { startedAt: "desc" },
         take: 1,
-        select: { startedAt: true, computer: { select: { name: true } } },
+        select: { startedAt: true, expiresAt: true, computer: { select: { name: true } } },
       },
       playtimeTransactions: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -90,16 +90,18 @@ export async function getCustomer(id: string) {
       computer: { select: { name: true } },
     },
   });
-  const currentSession = row.sessions[0] ?? null;
+  // Until the sweep posts consumption, expired play still affects the balance.
+  const unsettled = row.sessions[0];
+  const now = Date.now();
   return {
     id: row.id,
     username: row.username,
     isActive: row.isActive,
     createdAt: row.createdAt,
-    remainingSeconds: currentSession
-      ? remainingPlaytime(row.playtimeSecs, currentSession.startedAt)
+    remainingSeconds: unsettled
+      ? remainingPlaytime(row.playtimeSecs, unsettled, now)
       : row.playtimeSecs,
-    currentSession,
+    currentSession: unsettled && unsettled.expiresAt.getTime() > now ? unsettled : null,
     sessions,
     transactions: row.playtimeTransactions,
   };

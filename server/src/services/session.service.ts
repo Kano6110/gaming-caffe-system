@@ -4,6 +4,7 @@ import { deriveStatus, lockComputer } from "./computer.service";
 import { SessionEndReason } from "../generated/prisma/client/client";
 import { prisma } from "../lib/prisma";
 import { remainingPlaytime } from "../utils/playtime";
+import { sessionFields } from "../utils/session-fields";
 
 import { SESSION_LIFETIME_SECONDS } from "../utils/session-lifetime";
 
@@ -87,7 +88,7 @@ export async function isSessionValid(sessionId: string): Promise<boolean> {
   const session = await prisma.session.findUnique({ where: { id: sessionId } });
   if (!session) return false;
   if (session.endedAt !== null) return false;
-  if (session.expiresAt < new Date()) return false;
+  if (session.expiresAt.getTime() <= Date.now()) return false;
   return true;
 }
 
@@ -102,12 +103,15 @@ export async function isSessionValid(sessionId: string): Promise<boolean> {
  * concurrent request (e.g. the sweep job and a manual admin-end racing)
  * could double-deduct.
  */
-export async function endSession(sessionId: string, reason: SessionEndReason) {
+export async function endSession(sessionId: string, reason: SessionEndReason, customerOnly = false) {
   return prisma.$transaction(async (tx) => {
     const owner = await tx.session.findUnique({ where: { id: sessionId }, select: { userId: true } });
     if (!owner) return null;
     await lockAccount(tx, owner.userId);
-    const session = await tx.session.findUnique({ where: { id: sessionId } });
+    const session = await tx.session.findUnique({
+      where: { id: sessionId, ...(customerOnly && { user: { role: "USER" } }) },
+      select: sessionFields,
+    });
     if (!session) return null;
     if (session.endedAt !== null) return session; // already ended — no-op, not an error
 
@@ -120,15 +124,18 @@ export async function endSession(sessionId: string, reason: SessionEndReason) {
 // Caller must hold the account lock and use a session read under that lock.
 export async function endSessionInternal(
   tx: Prisma.TransactionClient,
-  session: { id: string; userId: string; startedAt: Date },
+  session: { id: string; userId: string; startedAt: Date; expiresAt: Date },
   reason: SessionEndReason
 ) {
   const user = await tx.user.findUniqueOrThrow({ where: { id: session.userId } });
 
-  const endedAt = new Date();
-  const remaining = remainingPlaytime(user.playtimeSecs, session.startedAt, endedAt.getTime());
+  const now = Date.now();
+  const expired = user.role === "USER" && session.expiresAt.getTime() <= now;
+  const endedAt = expired ? session.expiresAt : new Date(now);
+  const remaining = remainingPlaytime(user.playtimeSecs, session, now);
   // A recharge can commit between the sweep's initial scan and the lock.
-  if (reason === "TIME_EXPIRED" && (user.role !== "USER" || remaining > 0)) return null;
+  if (expired) reason = "TIME_EXPIRED";
+  else if (reason === "TIME_EXPIRED" && (user.role !== "USER" || remaining > 0)) return null;
   // Staff sessions authenticate the dashboard and never consume playtime.
   const deduction = user.role === "USER" ? user.playtimeSecs - remaining : 0;
 
@@ -156,14 +163,15 @@ export async function endSessionInternal(
   return tx.session.update({
     where: { id: session.id },
     data: { endedAt, endReason: reason },
+    select: sessionFields,
   });
 }
 
 /** Used by the admin dashboard's "force end session" button. */
-export async function endActiveSessionForUser(userId: string, reason: SessionEndReason) {
-  const session = await prisma.session.findFirst({ where: { userId, endedAt: null } });
+export async function endActiveSessionForUser(userId: string, reason: SessionEndReason, customerOnly = false) {
+  const session = await prisma.session.findFirst({ where: { userId, endedAt: null }, select: { id: true } });
   if (!session) return null;
-  return endSession(session.id, reason);
+  return endSession(session.id, reason, customerOnly);
 }
 
 /**
@@ -174,10 +182,11 @@ export async function endActiveSessionForUser(userId: string, reason: SessionEnd
  */
 export async function getRemainingSeconds(sessionId: string): Promise<number | null> {
   const session = await prisma.session.findUnique({
-    where: { id: sessionId },
-    include: { user: { select: { playtimeSecs: true } } },
+    where: { id: sessionId, user: { role: "USER" } },
+    select: { startedAt: true, endedAt: true, expiresAt: true, user: { select: { playtimeSecs: true } } },
   });
-  if (!session || session.endedAt !== null) return null;
+  const now = Date.now();
+  if (!session || session.endedAt !== null || session.expiresAt.getTime() <= now) return null;
 
-  return remainingPlaytime(session.user.playtimeSecs, session.startedAt);
+  return remainingPlaytime(session.user.playtimeSecs, session, now);
 }

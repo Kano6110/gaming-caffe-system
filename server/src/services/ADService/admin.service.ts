@@ -5,6 +5,7 @@ import {
   type ComputerMode,
 } from "../../generated/prisma/client/client";
 import { prisma } from "../../lib/prisma";
+import { sessionFields } from "../../utils/session-fields";
 import { hashPassword } from "../../utils/password";
 import { computerFilters, toComputerWithStatus } from "../computer.service";
 import { endSession as endUserSessionById, endActiveSessionForUser } from "../session.service";
@@ -52,7 +53,8 @@ export type AdminSessionFilter = {
 };
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
-  const filters = computerFilters(new Date());
+  const now = new Date();
+  const filters = computerFilters(now);
   const [
     totalUsers,
     activeUsers,
@@ -65,7 +67,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     prisma.user.count(),
     prisma.user.count({ where: { isActive: true } }),
     prisma.user.count({ where: { role: { in: ["ADMIN", "STAFF"] } } }),
-    prisma.session.count({ where: { endedAt: null, user: { role: "USER" } } }),
+    prisma.session.count({ where: { endedAt: null, expiresAt: { gt: now }, user: { role: "USER" } } }),
     prisma.computer.count({ where: filters.online }),
     prisma.computer.count({ where: filters.available }),
     prisma.user.aggregate({
@@ -242,10 +244,11 @@ export async function listSessions(options: AdminSessionFilter = {}) {
   const page = Math.max(1, options.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 20));
 
-  const where: Prisma.SessionWhereInput = {};
+  const where: Prisma.SessionWhereInput = { user: { role: "USER" } };
 
   if (options.activeOnly) {
     where.endedAt = null;
+    where.expiresAt = { gt: new Date() };
   }
 
   if (options.userId) {
@@ -262,7 +265,8 @@ export async function listSessions(options: AdminSessionFilter = {}) {
       orderBy: { startedAt: "desc" },
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: {
+      select: {
+        ...sessionFields,
         user: {
           select: {
             id: true,
@@ -294,12 +298,12 @@ export async function listSessions(options: AdminSessionFilter = {}) {
 }
 
 export async function endSession(sessionId: string, reason: SessionEndReason = "ADMIN_ENDED") {
-  const session = await prisma.session.findUnique({ where: { id: sessionId } });
+  const session = await endUserSessionById(sessionId, reason, true);
   if (!session) {
     throw new AdminServiceError("Session not found", 404);
   }
 
-  return endUserSessionById(sessionId, reason);
+  return session;
 }
 
 export async function listComputers(options: {

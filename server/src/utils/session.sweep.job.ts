@@ -31,9 +31,10 @@ export async function sweepExpiredSessions(): Promise<void> {
   });
 
   for (const session of activeSessions) {
-    const remainingSeconds = remainingPlaytime(session.user.playtimeSecs, session.startedAt);
+    const now = Date.now();
+    const remainingSeconds = remainingPlaytime(session.user.playtimeSecs, session, now);
 
-    if (remainingSeconds <= 0) {
+    if (session.expiresAt.getTime() <= now || remainingSeconds <= 0) {
       const ended = await endSession(session.id, "TIME_EXPIRED");
       if (ended?.endReason !== "TIME_EXPIRED") continue;
       console.log(

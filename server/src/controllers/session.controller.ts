@@ -1,9 +1,10 @@
 import { Request, Response } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
+import type { Prisma } from "../generated/prisma/client/client";
 import { remainingPlaytime } from "../utils/playtime";
+import { customerSessionFields } from "../utils/session-fields";
 import {
-  endSession,
   endActiveSessionForUser,
   getRemainingSeconds,
 } from "../services/session.service";
@@ -32,7 +33,7 @@ export async function endHandler(req: Request, res: Response) {
   }
 
   try {
-    const session = await endActiveSessionForUser(parsed.data.userId, "ADMIN_ENDED");
+    const session = await endActiveSessionForUser(parsed.data.userId, "ADMIN_ENDED", true);
     if (!session) {
       return res.status(404).json({ error: "No active session for this user" });
     }
@@ -49,21 +50,19 @@ export async function endHandler(req: Request, res: Response) {
  */
 export async function activeHandler(_req: Request, res: Response) {
   try {
+    const now = Date.now();
     const rows = await prisma.session.findMany({
-      where: { endedAt: null, user: { role: "USER" } },
+      where: { endedAt: null, expiresAt: { gt: new Date(now) }, user: { role: "USER" } },
       select: {
-        id: true, userId: true, computerId: true, startedAt: true, expiresAt: true,
-        endedAt: true, endReason: true, createdAt: true,
+        ...customerSessionFields,
         user: { select: { id: true, username: true, playtimeSecs: true } },
-        computer: { select: { id: true, name: true } },
       },
       orderBy: { startedAt: "desc" },
     });
-    const now = Date.now();
     const sessions = rows.map(({ user, ...session }) => ({
       ...session,
       user: { id: user.id, username: user.username },
-      remainingSeconds: remainingPlaytime(user.playtimeSecs, session.startedAt, now),
+      remainingSeconds: remainingPlaytime(user.playtimeSecs, session, now),
     }));
     return res.status(200).json({ sessions });
   } catch (err) {
@@ -73,37 +72,42 @@ export async function activeHandler(_req: Request, res: Response) {
 }
 
 const historyQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  search: z.string().trim().max(100).default(""),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 /**
  * GET /sessions/history
- * Admin: full paginated history, every user, every ended session.
- * Non-admin (USER): NOT this endpoint — see monthlyTotalHandler below,
- * which is the aggregate-only view a customer is allowed to see.
+ * Staff and administrators can browse completed customer sessions.
  */
 export async function historyHandler(req: Request, res: Response) {
   const parsed = historyQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
-  const { page, pageSize } = parsed.data;
+  const { page, pageSize, search } = parsed.data;
+  const where: Prisma.SessionWhereInput = { endedAt: { not: null }, user: { role: "USER" } };
+  if (search) {
+    // Match literal names even when they contain SQL pattern characters.
+    const contains = search.replace(/[\\%_]/g, "\\$&");
+    where.OR = [
+      { user: { username: { contains, mode: "insensitive" } } },
+      { computer: { name: { contains, mode: "insensitive" } } },
+    ];
+  }
 
   try {
-    const [sessions, total] = await Promise.all([
+    const [sessions, total] = await prisma.$transaction([
       prisma.session.findMany({
-        where: { endedAt: { not: null } },
-        include: {
-          user: { select: { id: true, username: true } },
-          computer: { select: { id: true, name: true } },
-        },
-        orderBy: { startedAt: "desc" },
+        where,
+        select: customerSessionFields,
+        orderBy: [{ startedAt: "desc" }, { id: "desc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.session.count({ where: { endedAt: { not: null } } }),
-    ]);
+      prisma.session.count({ where }),
+    ], { isolationLevel: "RepeatableRead" });
 
     return res.status(200).json({
       sessions,
@@ -159,11 +163,8 @@ export async function myMonthlyTotalHandler(req: Request, res: Response) {
 export async function getByIdHandler(req: Request, res: Response) {
   try {
     const session = await prisma.session.findUnique({
-      where: { id: getIdParam(req) },
-      include: {
-        user: { select: { id: true, username: true } },
-        computer: { select: { id: true, name: true } },
-      },
+      where: { id: getIdParam(req), user: { role: "USER" } },
+      select: customerSessionFields,
     });
     if (!session) {
       return res.status(404).json({ error: "Session not found" });
